@@ -34,6 +34,7 @@ class BridgeConfig:
     auto_fallback: bool = True
     session_idle_seconds: float = 3600.0
     catalog_ttl_seconds: float = 300.0
+    release_on_mcp_delete: bool = False
 
     @classmethod
     def from_env(cls) -> "BridgeConfig":
@@ -44,6 +45,7 @@ class BridgeConfig:
             auto_fallback=_truthy(os.getenv("CLOAK_AUTO_FALLBACK"), True),
             session_idle_seconds=float(os.getenv("CLOAK_SESSION_IDLE_SECONDS", "3600")),
             catalog_ttl_seconds=float(os.getenv("CLOAK_CATALOG_TTL_SECONDS", "300")),
+            release_on_mcp_delete=_truthy(os.getenv("CLOAK_RELEASE_ON_MCP_DELETE"), False),
         )
 
 

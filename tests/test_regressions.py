@@ -16,8 +16,8 @@ from cloakbrowser_bridge.runtime import EngineDefinition, EngineRuntime, EngineS
 from cloakbrowser_bridge.server import create_server
 
 
-def seeded_bridge():
-    bridge = BridgeState(BridgeConfig(session_idle_seconds=0))
+def seeded_bridge(**config):
+    bridge = BridgeState(BridgeConfig(session_idle_seconds=0, **config))
     bridge._catalog = {
         name: UpstreamToolSpec(name, name, add_engine_parameter({"type": "object"}))
         for name in ("browser_click", "browser_navigate")
@@ -214,7 +214,7 @@ async def http_request(app, method, body=None, headers=None, path="/mcp"):
 
 def test_http_initialize_profile_persists_and_delete_closes_runtime(stub, tmp_path):
     async def run():
-        bridge = seeded_bridge()
+        bridge = seeded_bridge(release_on_mcp_delete=True)
         app = create_server(bridge).http_app()
         profile = str(tmp_path / "authenticated")
         async with app.router.lifespan_context(app):
@@ -235,6 +235,27 @@ def test_http_initialize_profile_persists_and_delete_closes_runtime(stub, tmp_pa
             runtime = bridge.sessions[key].runtimes["latest"]
             assert (await http_request(app, "DELETE", headers=h))[0] == 200
             assert runtime.closed and key not in bridge.sessions and not bridge.profile_owners
+
+    asyncio.run(run())
+
+
+def test_http_delete_detaches_runtime_by_default(stub, tmp_path):
+    async def run():
+        bridge = seeded_bridge()
+        app = create_server(bridge).http_app()
+        async with app.router.lifespan_context(app):
+            status, headers, _ = await http_request(app, "POST", {
+                "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"},
+                },
+            })
+            assert status == 200
+            key = headers[b"mcp-session-id"].decode()
+            h = {"mcp-session-id": key, "mcp-protocol-version": "2025-11-25"}
+            assert (await http_request(app, "POST", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "browser_navigate", "arguments": {}}}, h))[0] == 200
+            runtime = bridge.sessions[key].runtimes["latest"]
+            assert (await http_request(app, "DELETE", headers=h))[0] == 200
+            assert not runtime.closed and key in bridge.sessions and bridge.profile_owners
 
     asyncio.run(run())
 

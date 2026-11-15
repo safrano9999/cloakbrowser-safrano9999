@@ -52,6 +52,7 @@ ENV HOME=/home/node \
     CLOAK_LEGACY_BINARY_PATH=/opt/cloakbrowser-146/cloakbrowser \
     CLOAK_DEFAULT_ENGINE=latest \
     CLOAK_AUTO_FALLBACK=true \
+    CLOAK_RELEASE_ON_MCP_DELETE=false \
     CLOAK_NOVNC_ENABLED=false \
     CLOAK_NOVNC_HOST=0.0.0.0 \
     CLOAK_NOVNC_PORT=6080 \
