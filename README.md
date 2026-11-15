@@ -8,13 +8,17 @@ flowchart LR
   H --> B[FastMCP bridge and merged tools/list]
   B --> L[latest child\ncurrent CloakBrowser + key]
   B --> O[146 child\npinned legacy binary, no key]
+  B --> M[AGI memory child\nprivate Unix socket]
   L --> LP[/data/profiles/latest/...]
   O --> OP[/data/profiles/146/...]
+  M --> DB[/data/claude-memory/memory.sqlite3]
 ```
 
 The bridge adds an optional `engine` value (`latest` or `146`) to every upstream tool. The argument is removed before forwarding. If it is omitted, the current MCP session engine is reused, then `CLOAK_DEFAULT_ENGINE` is used for a new session. Child processes and profiles are created lazily per frontend MCP session; they are not globally shared between users.
 
 The tools `cloakbrowser_engines`, `cloakbrowser_guide`, and `cloakbrowser_release` expose local status, the operating rule, and a targeted release operation. The bridge keeps upstream `cloakbrowser_binary_info` and `cloakbrowser_bridge_info` in the merged catalog.
+
+The same public `/mcp` endpoint also contains the four tools from the private [`claude-memory-mcp`](https://github.com/safrano9999/claude-memory-mcp) repository: `AGI_add_note`, `AGI_read_notes`, `AGI_search_notes`, and `AGI_delete_note`. In the image, the small socket adapter is vendored into the package so the GitHub Actions build does not need a second checkout or a public dependency. The bridge starts it lazily as an internal child process and talks to it through `/data/claude-memory/memory.sock`; there is no second network listener. The SQLite file remains inspectable and user-owned under `/data/claude-memory/memory.sqlite3`.
 
 ## Occupied latest session rule
 
@@ -57,6 +61,8 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 | `CLOAK_LATEST_PROFILE_ROOT` | `/data/profiles/latest` | Generated latest profiles |
 | `CLOAK_LEGACY_PROFILE_ROOT` | `/data/profiles/146` | Generated legacy profiles |
 | `CLOAK_SESSION_IDLE_SECONDS` | `3600` | Local idle cleanup; `0` disables it |
+| `AGI_MEMORY_SOCKET` | `/data/claude-memory/memory.sock` | Internal Unix socket for the four AGI tools |
+| `AGI_MEMORY_DB` | `/data/claude-memory/memory.sqlite3` | Persistent, inspectable SQLite note store |
 
 The endpoint remains one listener. Do not expose separate latest/146 ports.
 

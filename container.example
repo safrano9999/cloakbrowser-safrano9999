@@ -17,6 +17,8 @@ CLOAKBROWSER_LICENSE_KEY=
 CLOAK_DEFAULT_ENGINE=latest
 CLOAK_AUTO_FALLBACK=true
 CLOAK_SESSION_IDLE_SECONDS=3600
+AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock
+AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3
 
 # Keep deployment generation from adding implicit pulls.
 ADDITIONAL_LINE=Pull=never

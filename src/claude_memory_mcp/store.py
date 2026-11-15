@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class MemoryStore:
+    """Small SQLite store whose contents remain inspectable and user-owned."""
+
+    def __init__(self, database: str | Path):
+        self.database = Path(database).expanduser()
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._connection = sqlite3.connect(self.database, check_same_thread=False)
+        self._connection.row_factory = sqlite3.Row
+        with self._lock:
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS notes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT,
+                    content TEXT NOT NULL,
+                    tags_json TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            self._connection.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    @staticmethod
+    def _note(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "title": row["title"],
+            "content": row["content"],
+            "tags": json.loads(row["tags_json"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def add_note(
+        self,
+        content: str,
+        title: str | None = None,
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        content = content.strip()
+        if not content:
+            raise ValueError("content must not be empty")
+        normalized_tags = [str(tag).strip() for tag in (tags or []) if str(tag).strip()]
+        timestamp = _now()
+        with self._lock:
+            cursor = self._connection.execute(
+                "INSERT INTO notes(title, content, tags_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (
+                    title.strip() if isinstance(title, str) and title.strip() else None,
+                    content,
+                    json.dumps(normalized_tags),
+                    timestamp,
+                    timestamp,
+                ),
+            )
+            self._connection.commit()
+            row = self._connection.execute(
+                "SELECT * FROM notes WHERE id = ?", (cursor.lastrowid,)
+            ).fetchone()
+        assert row is not None
+        return self._note(row)
+
+    def read_notes(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM notes ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return [self._note(row) for row in rows]
+
+    def search_notes(self, query: str, limit: int = 50) -> list[dict[str, Any]]:
+        query = query.strip()
+        if not query:
+            return self.read_notes(limit=limit)
+        limit = max(1, min(int(limit), 500))
+        pattern = f"%{query}%"
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT * FROM notes
+                WHERE title LIKE ? COLLATE NOCASE
+                   OR content LIKE ? COLLATE NOCASE
+                   OR tags_json LIKE ? COLLATE NOCASE
+                ORDER BY updated_at DESC, id DESC
+                LIMIT ?
+                """,
+                (pattern, pattern, pattern, limit),
+            ).fetchall()
+        return [self._note(row) for row in rows]
+
+    def delete_note(self, note_id: int) -> dict[str, Any]:
+        with self._lock:
+            cursor = self._connection.execute(
+                "DELETE FROM notes WHERE id = ?", (int(note_id),)
+            )
+            self._connection.commit()
+        if cursor.rowcount == 0:
+            raise KeyError(f"note {note_id} does not exist")
+        return {"deleted": True, "id": int(note_id)}

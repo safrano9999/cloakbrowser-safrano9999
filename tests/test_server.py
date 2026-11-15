@@ -32,7 +32,15 @@ def test_server_exposes_one_merged_tool_with_engine_selector():
         listed = next(tool for tool in tools if tool.name == "browser_navigate")
         schema = listed.model_dump(by_alias=True)["inputSchema"]
         assert schema["properties"]["engine"]["enum"] == ["latest", "146"]
-        assert {"cloakbrowser_engines", "cloakbrowser_guide", "cloakbrowser_release"} <= set(names)
+        assert {
+            "cloakbrowser_engines",
+            "cloakbrowser_guide",
+            "cloakbrowser_release",
+            "AGI_add_note",
+            "AGI_read_notes",
+            "AGI_search_notes",
+            "AGI_delete_note",
+        } <= set(names)
 
     asyncio.run(run())
 

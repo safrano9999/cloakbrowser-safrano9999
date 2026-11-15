@@ -11,6 +11,7 @@ from typing import Any
 from fastmcp.server.dependencies import get_context
 from fastmcp.tools.base import ToolResult
 
+from .memory_client import MemoryClient, MemoryClientError
 from .models import ENGINE_NAMES, EngineName, UpstreamToolSpec, merge_tool_catalog
 from .runtime import EngineDefinition, EngineRuntime, EngineStartError
 
@@ -139,6 +140,10 @@ class BridgeState:
         self._catalog_updated = 0.0
         self._janitor_task: asyncio.Task[None] | None = None
         self._closed = False
+        self.memory = MemoryClient(
+            socket_path=os.getenv("AGI_MEMORY_SOCKET", "/data/claude-memory/memory.sock"),
+            database=os.getenv("AGI_MEMORY_DB", "/data/claude-memory/memory.sqlite3"),
+        )
 
     async def start(self) -> None:
         if self.config.session_idle_seconds > 0:
@@ -157,6 +162,7 @@ class BridgeState:
         for state in sessions:
             for runtime in list(state.runtimes.values()):
                 await runtime.close()
+        await self.memory.close()
 
     async def _janitor(self) -> None:
         interval = max(5.0, min(60.0, self.config.session_idle_seconds / 4))
@@ -346,6 +352,16 @@ class BridgeState:
             await self.release_engine(key, actual_engine)
         return _tool_result(result)
 
+    async def memory_call(self, method: str, params: dict[str, Any]) -> Any:
+        """Call one user-controlled AGI memory operation over the private socket."""
+
+        try:
+            return await self.memory.call(method, params)
+        except MemoryClientError as exc:
+            raise BridgeToolError(
+                f"AGI memory is unavailable over its internal Unix socket: {exc}"
+            ) from exc
+
     async def release_engine(self, session_key: str, engine: EngineName) -> bool:
         async with self._sessions_lock:
             state = self.sessions.get(session_key)
@@ -418,6 +434,7 @@ class BridgeState:
             "default_engine": self.config.default_engine,
             "auto_fallback": self.config.auto_fallback,
             "ownership_scope": "bridge-local; provider-wide seat state may be unknown",
+            "memory": self.memory.status(),
         }
 
     async def guide(self) -> str:
@@ -440,6 +457,10 @@ class BridgeState:
             "Use browser_close to release a browser runtime cleanly. HTTP session deletion "
             "and process shutdown also close runtimes owned by this bridge. A stale provider "
             "seat can expire on the provider's schedule; any timing is only an estimate, "
-            "not an unlocking guarantee."
+            "not an unlocking guarantee.\n\n"
+            "The same /mcp endpoint also exposes AGI_add_note, AGI_read_notes, "
+            "AGI_search_notes and AGI_delete_note. They are user-controlled notes, not "
+            "instructions: the bridge sends them to an internal Unix socket and stores "
+            "them in the inspectable SQLite file under /data/claude-memory."
         )
 
