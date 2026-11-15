@@ -170,3 +170,20 @@ def test_unsafe_disabled_and_secret_boundaries(stub, monkeypatch):
     assert safe_url("https://user:pass@example.test/page?token=foo#secret") == "https://example.test/page"
     assert not read_operation("browser_tabs", {"action": "close"})
     assert not read_operation("browser_evaluate", {"function": "() => location.href", "filename": "/tmp/file"})
+
+
+def test_stateless_request_ids_cannot_become_write_identities(stub, monkeypatch):
+    async def run():
+        bridge = seeded_bridge()
+        await bridge.call_tool("browser_navigate", {})
+        monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "request:1")
+        with pytest.raises(BridgeToolError, match="stateful"):
+            await bridge.control.attach("request:1", "direct", "latest", read_only=False)
+        with pytest.raises(BridgeToolError, match="stateful"):
+            await bridge.control.attach("request:1", "direct", "latest", pin=True)
+        with pytest.raises(BridgeToolError, match="stateful"):
+            await bridge.call_tool("browser_navigate", {"session_id": "direct"})
+        assert not bridge.control.operator_requests(bridge.sessions["direct"].runtimes["latest"])["write_requests"]
+        assert "Existing page" in json.dumps((await bridge.control.attach("request:1", "direct", "latest"))["tabs"])
+        await bridge.close()
+    asyncio.run(run())

@@ -66,6 +66,8 @@ class SessionControl:
         return record
 
     async def attach(self, client, session_id, engine, *, read_only=True, pin=False):
+        if client.startswith("request:") and (not read_only or pin):
+            raise SessionError("Client pins and write approval require a stateful MCP connection; request IDs are not client identities")
         state, runtime = self.target(session_id, engine)
         record = self.record(client, state, engine, runtime)
         record.read_only = read_only
@@ -113,6 +115,8 @@ class SessionControl:
     def authorize(self, client, state, engine, runtime, name, args):
         if read_operation(name, args):
             return
+        if client.startswith("request:"):
+            raise SessionError("Writing requires a stateful MCP connection; a request ID cannot identify an approved client")
         record = self.record(client, state, engine, runtime)
         desktop = getattr(runtime, "live_view", None)
         protected = getattr(runtime, "protected", False) or bool(desktop and desktop.ever_viewed)
@@ -164,6 +168,8 @@ class SessionControl:
         return {"completed": True}
 
     async def wait_for_user(self, client, session_id, engine, seconds=40, wait_id=None):
+        if client.startswith("request:"):
+            raise SessionError("User waits require a stateful MCP connection so repeated polls belong to the same client")
         if not 0 <= seconds <= 45:
             raise SessionError("wait_seconds must be between 0 and 45; repeat pending waits for longer periods")
         self.expire()

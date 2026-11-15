@@ -15,9 +15,12 @@ class InitializeProfiles(Middleware):
         result = await call_next(context)
         if context.message is not None and context.fastmcp_context is not None:
             params = context.message.params.model_dump(by_alias=True, exclude_none=True)
-            await self.bridge.capture_initialize(
-                context.fastmcp_context.session_id, params.get("_meta", {})
-            )
+            try:
+                key = context.fastmcp_context.session_id
+            except (RuntimeError, ValueError):
+                key = None
+            if key:
+                await self.bridge.capture_initialize(str(key), params.get("_meta", {}))
         return result
 
 
