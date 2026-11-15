@@ -4,9 +4,10 @@ import asyncio
 import json
 import os
 import sys
-import time
 from pathlib import Path
 from typing import Any
+
+from claude_memory_mcp.socket_server import MAX_FRAME_BYTES
 
 
 class MemoryClientError(RuntimeError):
@@ -14,12 +15,7 @@ class MemoryClientError(RuntimeError):
 
 
 class MemoryClient:
-    """Lazy client for the private AGI memory service inside this container.
-
-    The service is deliberately a child process on a Unix socket rather than a
-    second public MCP listener.  Every request uses a short-lived connection;
-    the SQLite store remains shared and durable under ``/data``.
-    """
+    """One owned child service; requests are never retried after dispatch."""
 
     def __init__(self, socket_path: str | Path, database: str | Path):
         self.socket_path = Path(socket_path).expanduser()
@@ -27,107 +23,92 @@ class MemoryClient:
         self._process: asyncio.subprocess.Process | None = None
         self._lock = asyncio.Lock()
         self._request_id = 0
+        self._ready = False
 
     @property
     def running(self) -> bool:
-        return self._process is not None and self._process.returncode is None
+        return self._ready and self._process is not None and self._process.returncode is None
 
     def status(self) -> dict[str, Any]:
-        return {
-            "socket": str(self.socket_path),
-            "database": str(self.database),
-            "running": self.running,
-            "transport": "internal-unix-socket",
-        }
+        return {"socket": str(self.socket_path), "database": str(self.database),
+                "running": self.running, "transport": "internal-unix-socket"}
+
+    async def _stop_process(self) -> None:
+        process, self._process = self._process, None
+        self._ready = False
+        if process is None:
+            return
+        if process.returncode is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(process.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                process.kill()
+        await process.wait()
 
     async def _ensure_started(self) -> None:
         if self.running:
             return
-        if self._process is not None:
-            await self._process.wait()
-            self._process = None
-        self.socket_path.parent.mkdir(parents=True, exist_ok=True)
+        await self._stop_process()
         env = os.environ.copy()
-        env["AGI_MEMORY_SOCKET"] = str(self.socket_path)
-        env["AGI_MEMORY_DB"] = str(self.database)
         env["PYTHONUNBUFFERED"] = "1"
         self._process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "claude_memory_mcp.socket_server",
-            "--socket",
-            str(self.socket_path),
-            "--db",
-            str(self.database),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-            env=env,
+            sys.executable, "-m", "claude_memory_mcp.socket_server",
+            "--socket", str(self.socket_path), "--db", str(self.database),
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, env=env,
         )
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            if self._process.returncode is not None:
-                raise MemoryClientError(
-                    f"AGI memory service exited with code {self._process.returncode}"
-                )
-            if self.socket_path.exists():
-                try:
-                    reader, writer = await asyncio.open_unix_connection(self.socket_path)
-                    writer.close()
-                    await writer.wait_closed()
-                    return
-                except OSError:
-                    # A stale socket can exist for a few milliseconds while the
-                    # child replaces it. Keep waiting for the live listener.
-                    pass
-            await asyncio.sleep(0.05)
-        raise MemoryClientError(
-            f"AGI memory service did not create its socket at {self.socket_path}"
-        )
+        try:
+            assert self._process.stdout is not None
+            line = await asyncio.wait_for(self._process.stdout.readline(), timeout=5)
+            if not line or json.loads(line) != {"ready": True}:
+                raise MemoryClientError("AGI memory child could not acquire/start its socket; see service logs")
+            self._ready = True
+        except BaseException:
+            await self._stop_process()
+            raise
 
     async def call(self, method: str, params: dict[str, Any]) -> Any:
         async with self._lock:
-            await self._ensure_started()
             self._request_id += 1
             request_id = self._request_id
+            payload = (json.dumps({"id": request_id, "method": method, "params": params},
+                                  ensure_ascii=False) + "\n").encode()
+            if len(payload) > MAX_FRAME_BYTES:
+                raise MemoryClientError("Memory request exceeds the 64 MiB frame limit; no operation was sent")
+            writer: asyncio.StreamWriter | None = None
             try:
-                reader, writer = await asyncio.open_unix_connection(self.socket_path)
-                request = {
-                    "id": request_id,
-                    "method": method,
-                    "params": params,
-                }
-                writer.write((json.dumps(request, ensure_ascii=False) + "\n").encode())
+                await self._ensure_started()
+                reader, writer = await asyncio.open_unix_connection(
+                    self.socket_path, limit=MAX_FRAME_BYTES
+                )
+                writer.write(payload)
                 await writer.drain()
-                line = await asyncio.wait_for(reader.readline(), timeout=30.0)
-                writer.close()
-                await writer.wait_closed()
+                line = await asyncio.wait_for(reader.readline(), timeout=30)
             except Exception as exc:
-                raise MemoryClientError(f"AGI memory socket request failed: {exc}") from exc
+                raise MemoryClientError(f"AGI memory request failed (not retried): {exc}") from exc
+            finally:
+                if writer is not None:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except ConnectionError:
+                        pass
             if not line:
-                raise MemoryClientError("AGI memory service closed the socket without a response")
+                raise MemoryClientError("AGI memory closed the socket without a response; not retried")
             try:
                 response = json.loads(line)
             except json.JSONDecodeError as exc:
-                raise MemoryClientError("AGI memory service returned invalid JSON") from exc
-            if response.get("id") != request_id:
-                raise MemoryClientError("AGI memory service returned a mismatched request id")
+                raise MemoryClientError("AGI memory returned invalid JSON") from exc
+            if not isinstance(response, dict) or response.get("id") != request_id:
+                raise MemoryClientError("AGI memory returned a mismatched response")
             if "error" in response:
-                error = response["error"] or {}
-                raise MemoryClientError(
-                    f"{error.get('type', 'Error')}: {error.get('message', 'unknown error')}"
-                )
+                error = response["error"]
+                raise MemoryClientError(f"{error.get('type', 'Error')}: {error.get('message', 'unknown error')}")
             return response.get("result")
 
     async def close(self) -> None:
         async with self._lock:
-            process, self._process = self._process, None
-            if process is None:
-                return
-            if process.returncode is None:
-                process.terminate()
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=5.0)
-                except asyncio.TimeoutError:
-                    process.kill()
-                    await process.wait()
+            await self._stop_process()

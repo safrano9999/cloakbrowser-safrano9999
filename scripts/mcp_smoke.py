@@ -26,10 +26,13 @@ def rpc(endpoint: str, headers: dict[str, str], request_id: int | None, method: 
     with urllib.request.urlopen(request, timeout=30) as response:
         if response.headers.get("mcp-session-id"):
             headers["Mcp-Session-Id"] = response.headers["mcp-session-id"]
-        raw = response.read().decode()
+        if request_id is None and response.status in (202, 204):
+            return {}
         if response.headers.get_content_type() == "application/json":
-            return json.loads(raw)
-        for line in raw.splitlines():
+            return json.loads(response.read().decode())
+        # Return as soon as our SSE response arrives; the stream may stay open.
+        for raw_line in response:
+            line = raw_line.decode()
             if line.startswith("data:"):
                 message = json.loads(line[5:].strip())
                 if request_id is None or message.get("id") == request_id:
@@ -81,6 +84,12 @@ def main() -> int:
         raise MCPError("no upstream browser tools were merged")
     if any("engine" not in (tool.get("inputSchema", {}).get("properties", {})) for tool in browser_tools):
         raise MCPError("an upstream browser tool is missing the engine selector")
+    # Exercise the real socket child in the runner's disposable container.
+    for request_id, method in ((3, "AGI_read_notes"), (4, "AGI_search_notes")):
+        arguments = {"limit": 1} if method == "AGI_read_notes" else {"query": "smoke", "limit": 1}
+        result = rpc(endpoint, headers, request_id, "tools/call", {"name": method, "arguments": arguments})
+        if "error" in result or result.get("result", {}).get("isError"):
+            raise MCPError(f"memory socket smoke failed: {result}")
     if "Mcp-Session-Id" in headers:
         request = urllib.request.Request(endpoint, headers=headers, method="DELETE")
         with urllib.request.urlopen(request, timeout=10):

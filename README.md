@@ -26,6 +26,8 @@ When `latest` is occupied, has a busy profile, or reports a license/session-capa
 
 `CLOAK_AUTO_FALLBACK=true` enables fallback only when the latest child fails before a tool call is sent and the failure is positively identified as a capacity or launch blockage. The bridge never blindly repeats a possibly completed click, submission, or other side effect on another engine. `cloakbrowser_release` requires the exact bridge-owned session id and `confirm=true`; it cannot forcibly clear a provider-side seat or an unregistered stale lock.
 
+Every fallback returns the blockage, actual engine and release question in both text and `_meta.cloakbrowser`. A capacity error after dispatch is returned as an error without replaying the operation; the next independent call can use 146 with a separate profile. Explicit `engine` selection is respected. Closing a session waits for its in-flight operation before releasing its profile reservation. Each internal SDK connection owns a dedicated task throughout startup and shutdown.
+
 ## Profiles and licensing
 
 Pass the existing CloakBrowser profile through the initialize metadata used by the upstream bridge:
@@ -41,6 +43,8 @@ Pass the existing CloakBrowser profile through the initialize metadata used by t
 ```
 
 The same profile must never be opened concurrently or reused automatically by the legacy engine. A fallback receives a separate profile. The latest child receives `CLOAKBROWSER_LICENSE_KEY`; the legacy environment explicitly removes that variable and uses the pinned executable at `/opt/cloakbrowser-146/cloakbrowser`.
+
+Initialize metadata is retained for subsequent requests. Profile reservations belong to a `(session, engine)` pair: switching engines while the same configured profile is still in use is rejected. A successful MCP HTTP `DELETE` closes that session's child processes and releases its reservations.
 
 The legacy archives are pinned in `Containerfile` to CloakBrowser Chromium `146.0.7680.177.5` on Linux x86_64 and `146.0.7680.177.3` on Linux arm64, with the release SHA-256 values recorded in the `ADD --checksum` lines. The current CloakBrowser MCP wrapper's compatibility with a keyless custom v146 executable must still be verified by the later GitHub Actions smoke run; the code keeps `CLOAK_LEGACY_COMMAND` configurable for a compatible legacy wrapper if required.
 
@@ -66,13 +70,19 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 
 The endpoint remains one listener. Do not expose separate latest/146 ports.
 
+`GET /healthz` checks the HTTP bridge event loop on the same listener and replaces the base image's launcher-specific healthcheck. It does not launch a browser. The runner smoke check negotiates MCP, accepts the empty notification acknowledgement and reads SSE responses without waiting for the stream to close.
+
+The memory socket uses an advisory ownership lock plus an active-listener check. A second process cannot replace the running service, and shutdown removes only the socket inode owned by that process. Requests and responses support frames up to 64 MiB; larger results return an explicit error requesting a smaller page. Socket errors never cause automatic replay of writes.
+
+The socket service is mirrored from `safrano9999/claude-memory-mcp` commit `ae046eb`; keep `src/claude_memory_mcp/socket_server.py` identical in both repositories when updating it.
+
 ## Podman and Compose
 
 Use the generated/deployment examples under `deploy/`. The examples set `Pull=never` / `pull_policy: never` because local image adoption is handled through the Smart1 workflow. The runtime reference is always `ghcr.io/safrano9999/cloakbrowser-safrano9999:latest`; version tags are additional publication tags.
 
 ## Development checks
 
-The Python unit tests validate schema merging, engine isolation, and key sanitization:
+The source tests cover schema merging, key isolation, safe fallback, real SDK child lifecycle, HTTP initialize/delete, profile ownership, socket contention and large memory messages:
 
 ```bash
 python3 -m compileall -q src tests

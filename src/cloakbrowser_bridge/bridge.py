@@ -10,10 +10,11 @@ from typing import Any
 
 from fastmcp.server.dependencies import get_context
 from fastmcp.tools.base import ToolResult
+from mcp.types import TextContent
 
 from .memory_client import MemoryClient, MemoryClientError
 from .models import ENGINE_NAMES, EngineName, UpstreamToolSpec, merge_tool_catalog
-from .runtime import EngineDefinition, EngineRuntime, EngineStartError
+from .runtime import EngineDefinition, EngineRuntime, EngineStartError, looks_like_capacity_error
 
 
 class BridgeToolError(RuntimeError):
@@ -51,6 +52,9 @@ class SessionState:
     created_at: float = field(default_factory=time.monotonic)
     last_used: float = field(default_factory=time.monotonic)
     selected_engine: EngineName | None = None
+    profile_hint: str | None = None
+    fallback_required: bool = False
+    closed: bool = False
     runtimes: dict[EngineName, EngineRuntime] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -131,7 +135,7 @@ class BridgeState:
             name: EngineDefinition.from_env(name) for name in ENGINE_NAMES
         }
         self.sessions: dict[str, SessionState] = {}
-        self.profile_owners: dict[Path, str] = {}
+        self.profile_owners: dict[Path, tuple[str, EngineName]] = {}
         self._sessions_lock = asyncio.Lock()
         self._catalog_lock = asyncio.Lock()
         self._catalog: dict[str, UpstreamToolSpec] = {}
@@ -146,7 +150,8 @@ class BridgeState:
         )
 
     async def start(self) -> None:
-        if self.config.session_idle_seconds > 0:
+        self._closed = False
+        if self.config.session_idle_seconds > 0 and self._janitor_task is None:
             self._janitor_task = asyncio.create_task(self._janitor())
 
     async def close(self) -> None:
@@ -156,13 +161,12 @@ class BridgeState:
             await asyncio.gather(self._janitor_task, return_exceptions=True)
             self._janitor_task = None
         async with self._sessions_lock:
-            sessions = list(self.sessions.values())
-            self.sessions.clear()
-            self.profile_owners.clear()
-        for state in sessions:
-            for runtime in list(state.runtimes.values()):
-                await runtime.close()
-        await self.memory.close()
+            keys = list(self.sessions)
+        try:
+            for key in keys:
+                await self.release_session(key)
+        finally:
+            await self.memory.close()
 
     async def _janitor(self) -> None:
         interval = max(5.0, min(60.0, self.config.session_idle_seconds / 4))
@@ -177,7 +181,7 @@ class BridgeState:
                         if state.last_used < cutoff
                     ]
                 for key in stale:
-                    await self.release_session(key)
+                    await self.release_session(key, idle_before=cutoff)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -238,12 +242,19 @@ class BridgeState:
 
     async def _session(self, key: str) -> SessionState:
         async with self._sessions_lock:
+            if self._closed:
+                raise BridgeToolError("The bridge is shutting down")
             state = self.sessions.get(key)
             if state is None:
                 state = SessionState(key=key)
                 self.sessions[key] = state
             state.last_used = time.monotonic()
             return state
+
+    async def capture_initialize(self, key: str, meta: dict[str, Any]) -> None:
+        state = await self._session(key)
+        async with state.lock:
+            state.profile_hint = requested_profile(meta)
 
     def _profile_for(
         self,
@@ -253,7 +264,7 @@ class BridgeState:
         fallback: bool = False,
     ) -> Path:
         definition = self.definitions[engine]
-        hint = requested_profile(current_request_meta())
+        hint = state.profile_hint or requested_profile(current_request_meta())
         if hint and not fallback:
             return Path(hint).expanduser()
         configured = os.getenv("CLOAK_DEFAULT_PROFILE", "").strip()
@@ -270,42 +281,46 @@ class BridgeState:
         *,
         fallback: bool = False,
     ) -> EngineRuntime:
-        async with state.lock:
-            existing = state.runtimes.get(engine)
-            if existing is not None:
-                state.last_used = time.monotonic()
-                return existing
-            profile = self._profile_for(state, engine, fallback=fallback)
-            profile = profile.expanduser().resolve()
-            async with self._sessions_lock:
-                owner = self.profile_owners.get(profile)
-                if owner is not None and owner != state.key:
-                    raise EngineStartError(
-                        engine,
-                        f"Profile {profile} is already assigned to another known MCP session; "
-                        "leave it untouched or choose a separate profile.",
-                        capacity=True,
-                    )
-                self.profile_owners[profile] = state.key
-            runtime = EngineRuntime(self.definitions[engine], profile)
+        # Caller holds state.lock for the entire operation, including dispatch.
+        if state.closed:
+            raise BridgeToolError("This MCP session has been released")
+        existing = state.runtimes.get(engine)
+        if existing is not None:
+            return existing
+        profile = self._profile_for(state, engine, fallback=fallback).expanduser().resolve()
+        identity = (state.key, engine)
+        async with self._sessions_lock:
+            owner = self.profile_owners.get(profile)
+            if owner is not None:
+                raise EngineStartError(
+                    engine, f"Profile {profile} is occupied by session {owner[0]} on engine {owner[1]}.",
+                    capacity=True,
+                    blocker={"session_id": owner[0], "engine": owner[1], "profile": str(profile)},
+                )
+            self.profile_owners[profile] = identity
+        runtime = EngineRuntime(self.definitions[engine], profile)
+        try:
+            await runtime.start()
+        except BaseException:
             try:
-                await runtime.start()
-            except Exception:
+                await runtime.close()
+            finally:
                 async with self._sessions_lock:
-                    if self.profile_owners.get(profile) == state.key:
+                    if self.profile_owners.get(profile) == identity:
                         self.profile_owners.pop(profile, None)
-                raise
-            state.runtimes[engine] = runtime
-            state.last_used = time.monotonic()
-            return runtime
+            raise
+        state.runtimes[engine] = runtime
+        state.last_used = time.monotonic()
+        return runtime
 
     @staticmethod
     def _blocked_message(error: EngineStartError) -> str:
         if error.engine == "latest" and error.capacity:
             return (
-                "The latest CloakBrowser session is occupied or rejected this launch "
+                f"Observed blockage: {error}. The latest CloakBrowser session is occupied or rejected this launch "
                 "because of a license/session-capacity condition. May I release the "
-                "identified blocking session? Releasing it could interrupt its browser. "
+                "identified blocking session (identify it with cloakbrowser_engines first if unknown)? "
+                "Releasing it could interrupt its browser. "
                 "Meanwhile, continue independent work on engine 146 in a separate profile. "
                 "The bridge has left the blocked session and profile untouched."
             )
@@ -326,13 +341,38 @@ class BridgeState:
             )
         key = current_session_key()
         state = await self._session(key)
+        async with state.lock:
+            if state.closed:
+                raise BridgeToolError("This MCP session has been released")
+            try:
+                return await self._call_locked(state, name, args, requested)
+            finally:
+                state.last_used = time.monotonic()
+
+    def _notice(self, result: ToolResult, error: EngineStartError, actual_engine: str, *, dispatched: bool) -> ToolResult:
+        message = self._blocked_message(error)
+        if dispatched:
+            message += " The original call was already sent; its outcome may be uncertain. It was not replayed."
+        else:
+            message += f" This call was sent only to engine {actual_engine}."
+        result.content.append(TextContent(type="text", text=message))
+        result.meta = {**(result.meta or {}), "cloakbrowser": {
+            "actual_engine": actual_engine, "blocked_engine": error.engine,
+            "blocking_session": error.blocker, "release_requires_approval": True,
+            "replayed": False, "message": message,
+        }}
+        return result
+
+    async def _call_locked(self, state: SessionState, name: str, args: dict[str, Any], requested: EngineName | None) -> ToolResult:
         explicit = requested is not None
         selected: EngineName = requested or state.selected_engine or self.config.default_engine  # type: ignore[assignment]
         actual_engine = selected
+        startup_block: EngineStartError | None = None
         try:
-            runtime = await self._runtime_for(state, selected)
-            result = await runtime.call(name, args)
+            runtime = await self._runtime_for(state, selected, fallback=selected == "146" and state.fallback_required)
         except EngineStartError as exc:
+            if selected == "latest" and exc.capacity:
+                state.fallback_required = True
             if (
                 selected == "latest"
                 and not explicit
@@ -341,16 +381,40 @@ class BridgeState:
             ):
                 runtime = await self._runtime_for(state, "146", fallback=True)
                 actual_engine = "146"
-                result = await runtime.call(name, args)
+                startup_block = exc
             else:
                 raise BridgeToolError(self._blocked_message(exc)) from exc
-        except BridgeToolError:
+        # The only retry boundary is ABOVE dispatch. All exceptions/results below
+        # describe a potentially executed action and may never be replayed.
+        try:
+            result = _tool_result(await runtime.call(name, args))
+        except Exception as exc:
+            if startup_block is not None:
+                # Preserve the release question even if the fallback itself fails.
+                return self._notice(
+                    ToolResult(content=[TextContent(type="text", text=str(exc))], is_error=True),
+                    startup_block, actual_engine, dispatched=True,
+                )
+            if actual_engine == "latest" and looks_like_capacity_error(exc):
+                state.fallback_required = True
+                if self.config.auto_fallback and not explicit:
+                    state.selected_engine = "146"
+                return self._notice(ToolResult(content=[], is_error=True),
+                    EngineStartError("latest", str(exc), capacity=True), actual_engine, dispatched=True)
             raise
+        if result.is_error and actual_engine == "latest" and looks_like_capacity_error(
+            RuntimeError(" ".join(getattr(item, "text", "") for item in result.content))
+        ):
+            state.fallback_required = True
+            state.selected_engine = "146" if self.config.auto_fallback and not explicit else actual_engine
+            return self._notice(result, EngineStartError("latest", "Upstream reported a capacity error; see original result", capacity=True), actual_engine, dispatched=True)
         state.selected_engine = actual_engine
         state.last_used = time.monotonic()
-        if name == "browser_close" and not bool(getattr(result, "is_error", False)):
-            await self.release_engine(key, actual_engine)
-        return _tool_result(result)
+        if name == "browser_close" and not result.is_error:
+            await self._release_engine_locked(state, actual_engine)
+        if startup_block is not None:
+            result = self._notice(result, startup_block, actual_engine, dispatched=False)
+        return result
 
     async def memory_call(self, method: str, params: dict[str, Any]) -> Any:
         """Call one user-controlled AGI memory operation over the private socket."""
@@ -365,24 +429,35 @@ class BridgeState:
     async def release_engine(self, session_key: str, engine: EngineName) -> bool:
         async with self._sessions_lock:
             state = self.sessions.get(session_key)
-            if state is None:
-                return False
-            runtime = state.runtimes.pop(engine, None)
-            if runtime is None:
-                return False
-            self.profile_owners.pop(runtime.profile, None)
+        if state is None:
+            return False
+        async with state.lock:
+            return await self._release_engine_locked(state, engine)
+
+    async def _release_engine_locked(self, state: SessionState, engine: EngineName) -> bool:
+        runtime = state.runtimes.get(engine)
+        if runtime is None:
+            return False
         await runtime.close()
+        state.runtimes.pop(engine, None)
+        async with self._sessions_lock:
+            if self.profile_owners.get(runtime.profile) == (state.key, engine):
+                self.profile_owners.pop(runtime.profile, None)
         return True
 
-    async def release_session(self, session_key: str) -> bool:
+    async def release_session(self, session_key: str, *, idle_before: float | None = None) -> bool:
         async with self._sessions_lock:
-            state = self.sessions.pop(session_key, None)
-            if state is None:
+            state = self.sessions.get(session_key)
+        if state is None:
+            return False
+        async with state.lock:
+            if idle_before is not None and state.last_used >= idle_before:
                 return False
-            for runtime in state.runtimes.values():
-                self.profile_owners.pop(runtime.profile, None)
-        for runtime in state.runtimes.values():
-            await runtime.close()
+            state.closed = True
+            for engine in list(state.runtimes):
+                await self._release_engine_locked(state, engine)
+            async with self._sessions_lock:
+                self.sessions.pop(session_key, None)
         return True
 
     async def release_named_session(

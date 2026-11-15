@@ -59,6 +59,10 @@ ENV HOME=/home/node \
 VOLUME ["/data"]
 EXPOSE 3000
 
+# Replace the base image's launcher-socket probe: this image owns an HTTP bridge.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python3", "-m", "cloakbrowser_bridge.healthcheck"]
+
 USER node
 ENTRYPOINT ["/usr/local/bin/tini", "-s", "--", "python3", "-m", "cloakbrowser_bridge"]
 CMD []

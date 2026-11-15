@@ -5,13 +5,23 @@ from contextlib import asynccontextmanager
 from typing import Any, Literal, Sequence
 
 from fastmcp import FastMCP
-from fastmcp.server.context import Context
 from fastmcp.server.providers import Provider
 from pydantic import PrivateAttr
 from fastmcp.tools.base import Tool, ToolResult
+from starlette.middleware import Middleware as ASGIMiddleware
+from starlette.responses import JSONResponse
 
 from .bridge import BridgeState
-from .models import EngineName, UpstreamToolSpec
+from .http_lifecycle import InitializeProfiles, SessionDeletion
+from .models import UpstreamToolSpec
+
+
+class BridgeServer(FastMCP):
+    def http_app(self, *args: Any, middleware: Any = None, **kwargs: Any) -> Any:
+        return super().http_app(*args, middleware=[
+            ASGIMiddleware(SessionDeletion, bridge=self._cloak_bridge),
+            *(middleware or []),
+        ], **kwargs)
 
 
 class BridgeTool(Tool):
@@ -90,12 +100,17 @@ def create_server(bridge: BridgeState | None = None) -> FastMCP:
         finally:
             await bridge.close()
 
-    server = FastMCP(
+    server = BridgeServer(
         "cloakbrowser-safrano9999",
         instructions=_server_instructions(),
         providers=[BridgeProvider(bridge)],
         lifespan=lifespan,
     )
+    server.add_middleware(InitializeProfiles(bridge))
+
+    @server.custom_route("/healthz", methods=["GET"])
+    async def health(_: Any) -> JSONResponse:
+        return JSONResponse({"ready": not bridge._closed}, status_code=503 if bridge._closed else 200)
 
     @server.tool
     async def cloakbrowser_engines() -> dict[str, Any]:

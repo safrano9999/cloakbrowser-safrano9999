@@ -43,10 +43,10 @@ def tool_spec_from_mcp(tool: Any) -> UpstreamToolSpec:
         name=str(_field(tool, "name")),
         description=_field(tool, "description"),
         input_schema=copy.deepcopy(
-            _field(tool, "inputSchema", "input_schema", default={}) or {}
+            _field(tool, "input_schema", "inputSchema", default={}) or {}
         ),
         output_schema=copy.deepcopy(
-            _field(tool, "outputSchema", "output_schema")
+            _field(tool, "output_schema", "outputSchema")
         ),
         annotations=copy.deepcopy(_field(tool, "annotations")),
         title=_field(tool, "title"),

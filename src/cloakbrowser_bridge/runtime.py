@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import shlex
 import time
@@ -18,20 +19,23 @@ from .models import UpstreamToolSpec, tool_spec_from_mcp
 class EngineStartError(RuntimeError):
     """The child MCP process could not be started or initialized."""
 
-    def __init__(self, engine: str, message: str, *, capacity: bool = False):
+    def __init__(self, engine: str, message: str, *, capacity: bool = False, blocker: dict[str, Any] | None = None):
         super().__init__(message)
         self.engine = engine
         self.capacity = capacity
+        self.blocker = blocker
 
 
 def looks_like_capacity_error(error: BaseException) -> bool:
+    if isinstance(error, BaseExceptionGroup):
+        return any(looks_like_capacity_error(child) for child in error.exceptions)
     text = str(error).lower()
     markers = (
         "license",
         "session limit",
         "concurrent session",
         "already in use",
-        "seat",
+        "seat limit",
         "capacity",
         "too many sessions",
     )
@@ -114,44 +118,61 @@ class EngineRuntime:
     started_at: float | None = field(default=None, init=False)
     last_used: float = field(default_factory=time.monotonic, init=False)
     browser_started: bool = field(default=False, init=False)
-    _stack: AsyncExitStack | None = field(default=None, init=False)
+    _owner: asyncio.Task[None] | None = field(default=None, init=False)
+    _ready: asyncio.Future[list[UpstreamToolSpec]] | None = field(default=None, init=False)
+    _stop: asyncio.Event = field(default_factory=asyncio.Event, init=False)
+    _closed: bool = field(default=False, init=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
 
     async def start(self) -> list[UpstreamToolSpec]:
         async with self._lock:
+            if self._closed:
+                raise EngineStartError(self.definition.name, "engine runtime has been closed")
             if self.session is not None:
                 return self.tools
+            if self._owner is None:
+                self._ready = asyncio.get_running_loop().create_future()
+                self._owner = asyncio.create_task(self._serve(), name=f"cloak-{self.definition.name}")
+            assert self._ready is not None
+            return await asyncio.shield(self._ready)
+
+    async def _serve(self) -> None:
+        """Enter and exit the SDK's AnyIO task groups in the SAME owner task."""
+        assert self._ready is not None
+        try:
             self.profile.mkdir(parents=True, exist_ok=True)
             self.definition.cache_root.mkdir(parents=True, exist_ok=True)
-            stack = AsyncExitStack()
-            try:
+            async with AsyncExitStack() as stack:
                 command, *args = self.definition.command
                 parameters = StdioServerParameters(
                     command=command,
                     args=[*args, "--transport", "stdio"],
                     env=self.definition.environment(self.profile),
                 )
-                read_stream, write_stream = await stack.enter_async_context(
-                    stdio_client(parameters)
-                )
-                session = await stack.enter_async_context(
-                    ClientSession(read_stream, write_stream)
-                )
-                await session.initialize()
-                listed = await session.list_tools()
+                async with asyncio.timeout(30):
+                    read_stream, write_stream = await stack.enter_async_context(stdio_client(parameters))
+                    session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
+                    await session.initialize()
+                    listed = await session.list_tools()
                 self.tools = [tool_spec_from_mcp(tool) for tool in listed.tools]
                 self.session = session
-                self._stack = stack
                 self.started_at = time.monotonic()
                 self.last_used = time.monotonic()
-                return self.tools
-            except Exception as exc:
-                await stack.aclose()
-                raise EngineStartError(
+                self._ready.set_result(self.tools)
+                await self._stop.wait()
+        except Exception as exc:
+            if not self._ready.done():
+                self._ready.set_exception(EngineStartError(
                     self.definition.name,
                     f"{self.definition.name} engine failed to initialize: {exc}",
                     capacity=self.definition.name == "latest" and looks_like_capacity_error(exc),
-                ) from exc
+                ))
+            else:
+                logging.getLogger(__name__).exception("Engine owner stopped unexpectedly")
+        finally:
+            self.session = None
+            if not self._ready.done():
+                self._ready.cancel()
 
     async def call(self, name: str, arguments: dict[str, Any]) -> Any:
         await self.start()
@@ -159,16 +180,8 @@ class EngineRuntime:
             if self.session is None:
                 raise EngineStartError(self.definition.name, "engine session is unavailable")
             self.last_used = time.monotonic()
-            try:
-                result = await self.session.call_tool(name=name, arguments=arguments)
-            except Exception as exc:
-                if self.definition.name == "latest" and looks_like_capacity_error(exc):
-                    raise EngineStartError(
-                        "latest",
-                        f"latest engine reported a license or session-capacity error: {exc}",
-                        capacity=True,
-                    ) from exc
-                raise
+            # Once dispatched, an exception is NEVER a retryable startup failure.
+            result = await self.session.call_tool(name=name, arguments=arguments)
             self.last_used = time.monotonic()
             if name.startswith("browser_") and name not in {
                 "browser_snapshot",
@@ -181,10 +194,12 @@ class EngineRuntime:
 
     async def close(self) -> None:
         async with self._lock:
-            self.session = None
+            self._closed = True
+            self._stop.set()
+            if self._owner is not None:
+                await asyncio.shield(self._owner)
+            if self._ready is not None and self._ready.done() and not self._ready.cancelled():
+                self._ready.exception()  # consume errors if the initiating request was cancelled
             self.tools = []
             self.browser_started = False
-            if self._stack is not None:
-                stack, self._stack = self._stack, None
-                await stack.aclose()
 
