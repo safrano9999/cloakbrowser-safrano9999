@@ -1,0 +1,77 @@
+# cloakbrowser-safrano9999
+
+Private dual-engine CloakBrowser MCP bridge. One container owns one public Streamable HTTP listener at `/mcp`; the two CloakBrowser engines run as internal stdio children. The client sees one merged MCP server and one copy of each upstream tool.
+
+```mermaid
+flowchart LR
+  C[MCP client] --> H[one Streamable HTTP /mcp listener]
+  H --> B[FastMCP bridge and merged tools/list]
+  B --> L[latest child\ncurrent CloakBrowser + key]
+  B --> O[146 child\npinned legacy binary, no key]
+  L --> LP[/data/profiles/latest/...]
+  O --> OP[/data/profiles/146/...]
+```
+
+The bridge adds an optional `engine` value (`latest` or `146`) to every upstream tool. The argument is removed before forwarding. If it is omitted, the current MCP session engine is reused, then `CLOAK_DEFAULT_ENGINE` is used for a new session. Child processes and profiles are created lazily per frontend MCP session; they are not globally shared between users.
+
+The tools `cloakbrowser_engines`, `cloakbrowser_guide`, and `cloakbrowser_release` expose local status, the operating rule, and a targeted release operation. The bridge keeps upstream `cloakbrowser_binary_info` and `cloakbrowser_bridge_info` in the merged catalog.
+
+## Occupied latest session rule
+
+When `latest` is occupied, has a busy profile, or reports a license/session-capacity error, the bridge reports the observed condition and asks whether the identified blocking session should be released. It leaves that session and profile untouched while waiting. Independent work continues immediately on `146` with a separate usable profile. The assistant using the MCP presents that question to the user; the bridge does not infer approval from silence, elapsed time, or a successful fallback.
+
+`CLOAK_AUTO_FALLBACK=true` enables fallback only when the latest child fails before a tool call is sent and the failure is positively identified as a capacity or launch blockage. The bridge never blindly repeats a possibly completed click, submission, or other side effect on another engine. `cloakbrowser_release` requires the exact bridge-owned session id and `confirm=true`; it cannot forcibly clear a provider-side seat or an unregistered stale lock.
+
+## Profiles and licensing
+
+Pass the existing CloakBrowser profile through the initialize metadata used by the upstream bridge:
+
+```json
+{
+  "_meta": {
+    "io.github.swimmwatch/cloakbrowser-mcp": {
+      "userDataDir": "/data/profiles/x_daxpro1337"
+    }
+  }
+}
+```
+
+The same profile must never be opened concurrently or reused automatically by the legacy engine. A fallback receives a separate profile. The latest child receives `CLOAKBROWSER_LICENSE_KEY`; the legacy environment explicitly removes that variable and uses the pinned executable at `/opt/cloakbrowser-146/cloakbrowser`.
+
+The legacy archives are pinned in `Containerfile` to CloakBrowser Chromium `146.0.7680.177.5` on Linux x86_64 and `146.0.7680.177.3` on Linux arm64, with the release SHA-256 values recorded in the `ADD --checksum` lines. The current CloakBrowser MCP wrapper's compatibility with a keyless custom v146 executable must still be verified by the later GitHub Actions smoke run; the code keeps `CLOAK_LEGACY_COMMAND` configurable for a compatible legacy wrapper if required.
+
+This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries remain subject to their upstream terms; the binary terms prohibit redistributing it as a general OEM/SaaS service without the required license. Keep the GHCR package private.
+
+## Configuration
+
+`env.example`, `config.conf_example`, and `container.example` follow the existing CITADEL/config.sh conventions. Important values are:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CLOAKBROWSER_LICENSE_KEY` | unset | Latest-engine key; never passed to 146 |
+| `CLOAK_DEFAULT_ENGINE` | `latest` | Engine for a new session |
+| `CLOAK_AUTO_FALLBACK` | `true` | Capacity fallback to 146 before a call is sent |
+| `CLOAK_HTTP_PORT` | `3000` | Internal MCP listener |
+| `CLOAK_LATEST_COMMAND` | current bridge CLI | Latest child command |
+| `CLOAK_LEGACY_COMMAND` | current bridge CLI | Legacy child command override |
+| `CLOAK_LATEST_PROFILE_ROOT` | `/data/profiles/latest` | Generated latest profiles |
+| `CLOAK_LEGACY_PROFILE_ROOT` | `/data/profiles/146` | Generated legacy profiles |
+| `CLOAK_SESSION_IDLE_SECONDS` | `3600` | Local idle cleanup; `0` disables it |
+
+The endpoint remains one listener. Do not expose separate latest/146 ports.
+
+## Podman and Compose
+
+Use the generated/deployment examples under `deploy/`. The examples set `Pull=never` / `pull_policy: never` because local image adoption is handled through the Smart1 workflow. The runtime reference is always `ghcr.io/safrano9999/cloakbrowser-safrano9999:latest`; version tags are additional publication tags.
+
+## Development checks
+
+The Python unit tests validate schema merging, engine isolation, and key sanitization:
+
+```bash
+python3 -m compileall -q src tests
+python3 -m pytest
+```
+
+These checks do not start a browser or build an image. Image builds and container smoke tests are deliberately confined to the manual GitHub Actions workflow in `.github/workflows/container-image.yml`.
+

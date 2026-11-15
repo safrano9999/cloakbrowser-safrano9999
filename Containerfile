@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1.7
+# The image is intentionally built only by the manual GitHub Actions workflow.
+
+ARG TARGETARCH
+
+FROM scratch AS legacy-amd64
+ADD --checksum=sha256:4a12bcde95fa1bb1beef2b41ab5e5c27c36be78e3be3d0dac8c64d705216670e \
+    https://github.com/CloakHQ/CloakBrowser/releases/download/chromium-v146.0.7680.177.5/cloakbrowser-linux-x64.tar.gz \
+    /legacy.tar.gz
+
+FROM scratch AS legacy-arm64
+ADD --checksum=sha256:8b71ce53b4fd131327331a31fba3835d71882d19bfaabde78dd0f5390bd16f45 \
+    https://github.com/CloakHQ/CloakBrowser/releases/download/chromium-v146.0.7680.177.3/cloakbrowser-linux-arm64.tar.gz \
+    /legacy.tar.gz
+
+FROM legacy-${TARGETARCH} AS legacy
+
+FROM docker.io/swimmwatch/cloakbrowser-mcp:latest
+
+USER root
+WORKDIR /opt/cloakbrowser-bridge
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates python3 python3-pip tar \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=legacy /legacy.tar.gz /tmp/cloakbrowser-legacy.tar.gz
+RUN install -d -m 0755 /opt/cloakbrowser-146 \
+ && tar -xzf /tmp/cloakbrowser-legacy.tar.gz -C /opt/cloakbrowser-146 \
+ && rm -f /tmp/cloakbrowser-legacy.tar.gz \
+ && legacy_bin="$(find /opt/cloakbrowser-146 -type f -perm /111 \( -name chrome -o -name chromium -o -name cloakbrowser \) -print -quit)" \
+ && test -n "$legacy_bin" \
+ && ln -s "$legacy_bin" /opt/cloakbrowser-146/cloakbrowser
+
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN python3 -m pip install --break-system-packages --no-cache-dir --no-compile . \
+ && install -d -m 0700 /data/profiles/latest /data/profiles/146 /data/cache/146 \
+ && chown -R node:node /opt/cloakbrowser-bridge /opt/cloakbrowser-146 /data
+
+ENV HOME=/home/node \
+    CLOAK_HTTP_HOST=0.0.0.0 \
+    CLOAK_HTTP_PORT=3000 \
+    CLOAK_HTTP_PATH=/mcp \
+    CLOAK_LATEST_COMMAND="node /opt/cloakbrowser-mcp/dist/cli.js" \
+    CLOAK_LEGACY_COMMAND="node /opt/cloakbrowser-mcp/dist/cli.js" \
+    CLOAK_LATEST_PROFILE_ROOT=/data/profiles/latest \
+    CLOAK_LEGACY_PROFILE_ROOT=/data/profiles/146 \
+    CLOAK_LATEST_CACHE_ROOT=/home/node/.cloakbrowser \
+    CLOAK_LEGACY_CACHE_ROOT=/data/cache/146 \
+    CLOAK_LEGACY_BINARY_PATH=/opt/cloakbrowser-146/cloakbrowser \
+    CLOAK_DEFAULT_ENGINE=latest \
+    CLOAK_AUTO_FALLBACK=true \
+    CLOAKBROWSER_AUTO_UPDATE=false
+
+VOLUME ["/data"]
+EXPOSE 3000
+
+USER node
+ENTRYPOINT ["/usr/local/bin/tini", "-s", "--", "python3", "-m", "cloakbrowser_bridge"]
+CMD []
+

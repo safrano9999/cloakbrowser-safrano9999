@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloakbrowser-safrano9999"
+version = "0.1.0"
+description = "One merged Streamable HTTP MCP endpoint for two isolated CloakBrowser engines."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "fastmcp>=4.2.0,<5",
+]
+
+[project.scripts]
+cloakbrowser-bridge = "cloakbrowser_bridge.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+addopts = "-q"
+

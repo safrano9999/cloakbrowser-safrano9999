@@ -1,0 +1,19 @@
+# Generated deployment convention: one external listener, one container.
+CONTAINER_NAME=cloakbrowser-safrano9999
+IMAGE=ghcr.io/safrano9999/cloakbrowser-safrano9999:latest
+PORT=3000
+PUBLISH_PORT=3000
+
+# Persistent browser profiles, caches, and artifacts.
+CLOAK_DATA_VOLUME=${CONTAINER_NAME}-data:/data:Z
+
+# Secrets are supplied by the deployment environment, never committed.
+CLOAKBROWSER_LICENSE_KEY=
+CLOAK_DEFAULT_ENGINE=latest
+CLOAK_AUTO_FALLBACK=true
+CLOAK_SESSION_IDLE_SECONDS=3600
+
+# The image is built and published by GitHub Actions. Local deployments use
+# Pull=never and adopt images through the Smart1 workflow.
+ADDITIONAL_LINE=Pull=never
+

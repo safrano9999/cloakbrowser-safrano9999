@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Read-only MCP handshake smoke test for the GitHub Actions runner."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.request
+
+
+class MCPError(RuntimeError):
+    pass
+
+
+def rpc(endpoint: str, headers: dict[str, str], request_id: int | None, method: str, params: dict) -> dict:
+    body = {"jsonrpc": "2.0", "method": method, "params": params}
+    if request_id is not None:
+        body["id"] = request_id
+    request = urllib.request.Request(
+        endpoint,
+        data=json.dumps(body).encode(),
+        headers={**headers, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        if response.headers.get("mcp-session-id"):
+            headers["Mcp-Session-Id"] = response.headers["mcp-session-id"]
+        raw = response.read().decode()
+        if response.headers.get_content_type() == "application/json":
+            return json.loads(raw)
+        for line in raw.splitlines():
+            if line.startswith("data:"):
+                message = json.loads(line[5:].strip())
+                if request_id is None or message.get("id") == request_id:
+                    return message
+    raise MCPError(f"No JSON-RPC response for {method}")
+
+
+def main() -> int:
+    endpoint = os.getenv("MCP_ENDPOINT", "http://127.0.0.1:3000/mcp")
+    headers: dict[str, str] = {}
+    initialized = rpc(
+        endpoint,
+        headers,
+        1,
+        "initialize",
+        {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "cloakbrowser-image-smoke", "version": "1.0.0"},
+        },
+    )
+    if "error" in initialized:
+        raise MCPError(json.dumps(initialized["error"]))
+    negotiated = initialized.get("result", {}).get("protocolVersion")
+    headers["MCP-Protocol-Version"] = negotiated or "2025-11-25"
+    rpc(endpoint, headers, None, "notifications/initialized", {})
+    listed = rpc(endpoint, headers, 2, "tools/list", {})
+    if "error" in listed:
+        raise MCPError(json.dumps(listed["error"]))
+    tools = listed.get("result", {}).get("tools", [])
+    names = [tool.get("name") for tool in tools]
+    if len(names) != len(set(names)):
+        raise MCPError("tools/list contains duplicate names")
+    for required in ("browser_navigate", "browser_snapshot", "cloakbrowser_engines", "cloakbrowser_guide", "cloakbrowser_release"):
+        if required not in names:
+            raise MCPError(f"missing merged tool: {required}")
+    browser_tools = [tool for tool in tools if str(tool.get("name", "")).startswith("browser_")]
+    if not browser_tools:
+        raise MCPError("no upstream browser tools were merged")
+    if any("engine" not in (tool.get("inputSchema", {}).get("properties", {})) for tool in browser_tools):
+        raise MCPError("an upstream browser tool is missing the engine selector")
+    if "Mcp-Session-Id" in headers:
+        request = urllib.request.Request(endpoint, headers=headers, method="DELETE")
+        with urllib.request.urlopen(request, timeout=10):
+            pass
+    print(f"merged MCP catalog verified: {len(tools)} unique tools")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"smoke failed: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+
