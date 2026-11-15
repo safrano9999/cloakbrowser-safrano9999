@@ -36,7 +36,7 @@ RUN install -d -m 0755 /opt/cloakbrowser-146 \
 COPY pyproject.toml README.md ./
 COPY src ./src
 RUN python3 -m pip install --break-system-packages --no-cache-dir --no-compile . \
- && install -d -m 0700 /data/profiles/latest /data/profiles/146 /data/cache/146 \
+ && install -d -m 0700 /data/profiles/latest /data/profiles/146 /data/cache/146 /data/claude-memory \
  && chown -R node:node /opt/cloakbrowser-bridge /opt/cloakbrowser-146 /data
 
 ENV HOME=/home/node \
@@ -52,6 +52,8 @@ ENV HOME=/home/node \
     CLOAK_LEGACY_BINARY_PATH=/opt/cloakbrowser-146/cloakbrowser \
     CLOAK_DEFAULT_ENGINE=latest \
     CLOAK_AUTO_FALLBACK=true \
+    AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock \
+    AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3 \
     CLOAKBROWSER_AUTO_UPDATE=false
 
 VOLUME ["/data"]
