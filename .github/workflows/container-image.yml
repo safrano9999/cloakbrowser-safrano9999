@@ -84,6 +84,8 @@ jobs:
         with:
           context: .
           file: Containerfile
+          build-args: |
+            LEGACY_ARCH=${{ matrix.architecture }}
           platforms: linux/${{ matrix.architecture }}
           load: true
           push: false

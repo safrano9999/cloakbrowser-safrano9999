@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # The image is intentionally built only by the manual GitHub Actions workflow.
 
-ARG TARGETARCH
+ARG LEGACY_ARCH=amd64
 
 FROM scratch AS legacy-amd64
 ADD --checksum=sha256:4a12bcde95fa1bb1beef2b41ab5e5c27c36be78e3be3d0dac8c64d705216670e \
@@ -13,7 +13,7 @@ ADD --checksum=sha256:8b71ce53b4fd131327331a31fba3835d71882d19bfaabde78dd0f5390b
     https://github.com/CloakHQ/CloakBrowser/releases/download/chromium-v146.0.7680.177.3/cloakbrowser-linux-arm64.tar.gz \
     /legacy.tar.gz
 
-FROM legacy-${TARGETARCH} AS legacy
+FROM legacy-${LEGACY_ARCH} AS legacy
 
 FROM docker.io/swimmwatch/cloakbrowser-mcp:latest
 
