@@ -20,7 +20,7 @@ def seeded_bridge(**config):
     bridge = BridgeState(BridgeConfig(session_idle_seconds=0, **config))
     bridge._catalog = {
         name: UpstreamToolSpec(name, name, add_engine_parameter({"type": "object"}))
-        for name in ("browser_click", "browser_navigate")
+        for name in ("browser_click", "browser_navigate", "browser_snapshot", "browser_tabs", "browser_evaluate")
     }
     bridge._catalog_updated = time.monotonic()
     return bridge
@@ -51,6 +51,9 @@ class StubRuntime:
 
     async def close(self):
         self.closed = True
+
+    async def inspect_tabs(self):
+        return [{"index": 0, "current": True, "url": "https://example.test/page", "title": "Existing page"}]
 
 
 @pytest.fixture
@@ -265,7 +268,7 @@ def test_http_delete_detaches_runtime_by_default(stub, tmp_path):
             assert status == 200 and reconnect[b"mcp-session-id"].decode() != key
             new_headers = {"mcp-session-id": reconnect[b"mcp-session-id"].decode(), "mcp-protocol-version": "2025-11-25"}
             status, _, body = await http_request(app, "POST", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-                "name": "browser_navigate", "arguments": {"browser_session_id": key},
+                "name": "browser_snapshot", "arguments": {"browser_session_id": key},
             }}, new_headers)
             assert status == 200 and str(runtime.profile) in body
             assert sum(len(s.runtimes) for s in bridge.sessions.values()) == 1

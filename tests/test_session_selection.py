@@ -21,8 +21,8 @@ def test_explicit_resume_routes_to_existing_runtime_and_strips_selector(stub, mo
             return CallToolResult(content=[])
         monkeypatch.setattr(stub, "call", call)
         monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "new-connection")
-        result = await bridge.call_tool("browser_click", {"engine": "latest", "browser_session_id": "direct", "button": "left"})
-        assert seen == [(runtime, {"button": "left"})]
+        result = await bridge.call_tool("browser_snapshot", {"engine": "latest", "browser_session_id": "direct"})
+        assert seen == [(runtime, {})]
         assert result.meta["cloakbrowser"]["browser_session_id"] == "direct"
         assert "new-connection" not in bridge.sessions
         with pytest.raises(BridgeToolError):
@@ -42,7 +42,7 @@ def test_pin_only_affects_new_connections_and_binding_survives_pin_change(stub, 
         bridge = seeded_bridge()
         async def act(connection, **args):
             monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: connection)
-            return await bridge.call_tool("browser_navigate", args)
+            return await bridge.call_tool("browser_snapshot", args)
         await act("A")
         await act("B")
         runtime_a = bridge.sessions["A"].runtimes["latest"]
@@ -75,7 +75,7 @@ def test_custom_profile_and_explicit_target_take_precedence_over_pin(stub, monke
         await bridge.capture_initialize("custom", {"io.github.swimmwatch/cloakbrowser-mcp": {"userDataDir": str(tmp_path / "custom")}})
         monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "custom")
         assert (await bridge.call_tool("browser_navigate", {})).meta["cloakbrowser"]["browser_session_id"] == "custom"
-        assert (await bridge.call_tool("browser_navigate", {"browser_session_id": "direct"})).meta["cloakbrowser"]["browser_session_id"] == "direct"
+        assert (await bridge.call_tool("browser_snapshot", {"browser_session_id": "direct"})).meta["cloakbrowser"]["browser_session_id"] == "direct"
         await bridge.close()
     asyncio.run(run())
 

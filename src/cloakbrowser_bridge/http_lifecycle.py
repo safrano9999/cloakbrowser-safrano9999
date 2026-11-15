@@ -49,6 +49,8 @@ class SessionDeletion:
                 and 200 <= message["status"] < 300
             ):
                 await self.bridge.release_session(key)
+            if key and message["type"] == "http.response.start" and 200 <= message["status"] < 300:
+                self.bridge.detach_client(key)
             await send(message)
 
         await self.app(scope, receive, send_after_release)

@@ -105,9 +105,12 @@ def add_engine_parameter(schema: dict[str, Any]) -> dict[str, Any]:
     if "browser_session_id" in properties and properties["browser_session_id"] != selector:
         raise SchemaConflictError("Upstream tool defines an incompatible 'browser_session_id' parameter")
     properties["browser_session_id"] = selector
+    if "session_id" in properties and properties["session_id"] != selector:
+        raise SchemaConflictError("Upstream tool defines an incompatible 'session_id' parameter")
+    properties["session_id"] = copy.deepcopy(selector)
     required = result.get("required")
     if isinstance(required, list):
-        result["required"] = [item for item in required if item not in {"engine", "browser_session_id"}]
+        result["required"] = [item for item in required if item not in {"engine", "browser_session_id", "session_id"}]
         if not result["required"]:
             result.pop("required", None)
     return result

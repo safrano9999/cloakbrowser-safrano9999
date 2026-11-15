@@ -34,6 +34,8 @@ RUN install -d -m 0755 /opt/cloakbrowser-146 \
  && ln -s "$legacy_bin" /opt/cloakbrowser-146/cloakbrowser
 
 COPY pyproject.toml README.md ./
+COPY scripts/patch_readonly_tabs.py ./patch_readonly_tabs.py
+RUN python3 patch_readonly_tabs.py /opt/cloakbrowser-mcp/node_modules
 COPY src ./src
 RUN python3 -m pip install --break-system-packages --no-cache-dir --no-compile . \
  && install -d -m 0700 /data/profiles/latest /data/profiles/146 /data/cache/146 /data/claude-memory \
@@ -52,6 +54,8 @@ ENV HOME=/home/node \
     CLOAK_LEGACY_BINARY_PATH=/opt/cloakbrowser-146/cloakbrowser \
     CLOAK_DEFAULT_ENGINE=latest \
     CLOAK_AUTO_FALLBACK=true \
+    CLOAK_ALLOW_UNSAFE_CODE=false \
+    CLOAK_SESSION_IDLE_SECONDS=900 \
     CLOAK_RELEASE_ON_MCP_DELETE=false \
     CLOAK_NOVNC_ENABLED=false \
     CLOAK_NOVNC_HOST=0.0.0.0 \

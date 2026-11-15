@@ -30,6 +30,9 @@ class OwnedRuntime:
         await self.live_view.close()
         self.closed = True
 
+    async def inspect_tabs(self):
+        return []
+
 
 def owned(bridge, tmp_path, session, engine):
     desktop = Desktop(session, engine, port=5900)

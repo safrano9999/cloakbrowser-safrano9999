@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,10 +19,16 @@ class MemoryStore:
     def __init__(self, database: str | Path):
         self.database = Path(database).expanduser()
         self.database.parent.mkdir(parents=True, exist_ok=True)
+        identity_file = self.database.with_suffix(self.database.suffix + ".identity")
+        if identity_file.exists() and not self.database.exists():
+            raise RuntimeError("Memory database is missing but its identity record exists; refusing to create an empty replacement")
         self._lock = threading.RLock()
         self._connection = sqlite3.connect(self.database, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         with self._lock:
+            if self._connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                self._connection.close()
+                raise RuntimeError("Memory database integrity check failed; no automatic reset was performed")
             self._connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS notes (
@@ -34,7 +41,32 @@ class MemoryStore:
                 )
                 """
             )
+            self._connection.execute("CREATE TABLE IF NOT EXISTS memory_identity (id TEXT NOT NULL)")
+            row = self._connection.execute("SELECT id FROM memory_identity LIMIT 1").fetchone()
+            self.identity = row[0] if row else str(uuid.uuid4())
+            if row is None:
+                self._connection.execute("INSERT INTO memory_identity(id) VALUES (?)", (self.identity,))
             self._connection.commit()
+            if identity_file.exists():
+                if identity_file.read_text().strip() != self.identity:
+                    self._connection.close()
+                    raise RuntimeError("Memory database identity changed; restore the matching database before continuing")
+            else:
+                with identity_file.open("x") as marker:
+                    marker.write(self.identity + "\n")
+            stat = self.database.stat()
+            self._file_identity = (stat.st_dev, stat.st_ino)
+
+    def health(self) -> dict[str, Any]:
+        with self._lock:
+            if not self.database.exists():
+                raise RuntimeError("Memory database file is missing; stored notes may be unavailable")
+            stat = self.database.stat()
+            if self._file_identity != (stat.st_dev, stat.st_ino):
+                raise RuntimeError("Memory database file was replaced while running; refusing silent data replacement")
+            healthy = self._connection.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            count = self._connection.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
+            return {"healthy": healthy, "database_identity": self.identity, "note_count": count}
 
     def close(self) -> None:
         with self._lock:

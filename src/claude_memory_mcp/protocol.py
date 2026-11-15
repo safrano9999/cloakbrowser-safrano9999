@@ -15,6 +15,7 @@ TOOL_NAMES = (
 
 def dispatch(store: MemoryStore, method: str, params: dict[str, Any]) -> Any:
     handlers: dict[str, Callable[..., Any]] = {
+        "_health": store.health,
         "AGI_add_note": store.add_note,
         "AGI_read_notes": store.read_notes,
         "AGI_search_notes": store.search_notes,

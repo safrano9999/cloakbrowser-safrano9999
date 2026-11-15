@@ -20,6 +20,7 @@
   .session-select{flex:1;min-width:0;text-align:left;background:transparent;border:0;padding:4px}.session-select:hover{background:#253852}.session-name{display:block;font-weight:650;margin-bottom:5px}
   .detail{display:block;font-size:12px;line-height:1.6;color:#b2bed2;overflow-wrap:anywhere}.title{color:#e8edf7}.row-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
   .pin{font-size:12px;padding:7px 9px}.pin[aria-pressed=true]{border-color:#93baf6;color:#bad5ff}
+  .session-row{flex-wrap:wrap}.operator-controls{flex-basis:100%;font-size:12px;border-top:1px solid #354057;padding-top:8px}.operator-controls:empty{display:none}.operator-controls p{margin:8px 0}.operator-controls button{font-size:12px;margin:4px 8px 4px 0}
   .close{border:1px solid #ba4e60;border-radius:7px;background:#4d2230;color:#ffbdc5;font:700 23px/1 system-ui;width:32px;height:32px;padding:0;flex-shrink:0}.close:hover{background:#792b3d}
   main{max-width:1160px;margin:34px auto;padding:0 24px}#notice{min-height:24px}#sessions{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px;margin-top:24px}
   article{border:1px solid #354057;border-radius:12px;background:#1a2435;padding:20px}.card-top{display:flex;align-items:center;gap:8px;margin-bottom:12px}.card-top .close{margin-left:auto}.badge{border-radius:6px;padding:5px 9px;background:#293d5e;font-weight:650}article a{display:block;padding:14px 0 0}
@@ -42,11 +43,13 @@
 <iframe id="viewer" title="Live view of the selected browser session" hidden allow="clipboard-read; clipboard-write"></iframe>
 <div id="feedback" role="status" aria-live="polite" hidden></div>
 <dialog id="confirm"><h2>End browser session?</h2><p id="target"></p><p>This closes only the selected session and its display. Unsaved input may be lost. Other sessions stay open.</p><p id="dialog-error" class="error" role="alert"></p><button id="confirm-close">End session</button><button id="cancel">Cancel</button></dialog>
+<dialog id="access-confirm"><h2>Allow this agent to change the page?</h2><p id="access-target"></p><p>This grants navigation, clicks, typing and other browser changes to this client for this session. Access ends when the MCP connection is deleted, the session ends, or you revoke it here.</p><p id="access-error" class="error" role="alert"></p><button id="approve-write">Allow writes</button><button id="cancel-write">Cancel</button></dialog>
 <script>
   const $=id=>document.getElementById(id);
   const fromPath=()=>location.pathname.startsWith('/view/')?location.pathname.split('/')[2]:null;
   let selected=fromPath(),entries=[],current=null,pending=null,busy=false,refreshing=false,loadedId=null,feedbackTimer;
   const rows=new Map();
+  let pendingAccess=null;
   const statusLabels={open:'Browser window open',minimized:'Browser window minimized',no_window:'No browser window',unknown:'Browser status unavailable',display_unavailable:'Display unavailable'};
   const status=session=>statusLabels[session.browser_status]||'Browser status unavailable';
   function absolute(value){return value?new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'medium'})+' (local time)':'No MCP call yet';}
@@ -59,8 +62,24 @@
   async function pin(session){if(busy)return;busy=true;try{await post(session,'pin',{pin:!session.pinned});feedback(session.pinned?'Session unpinned.':'Pinned for new MCP connections using '+session.label+'.');await refresh();}catch(error){feedback(error.message,true);}finally{busy=false;}}
   function closeButton(session){const button=document.createElement('button');button.className='close';button.textContent='×';button.title='End this browser session';button.setAttribute('aria-label',`End session ${session.session_id} (${session.label})`);button.onclick=()=>ask(entries.find(item=>item.id===session.id)||session);return button;}
   function fillDetails(element,session){element.replaceChildren(...details(session).map((text,index)=>{const span=document.createElement('span');span.className='detail'+(index===0?' title':'');span.textContent=text;return span;}));}
+  function operatorControls(element,session){
+    const data=JSON.stringify([session.write_requests||[],session.user_waits||[]]);if(element.dataset.state===data)return;element.dataset.state=data;element.replaceChildren();
+    for(const request of session.write_requests||[]){
+      const line=document.createElement('p');line.textContent=`Agent ${request.client_id}: ${request.status==='approved'?'write access approved':'requests write access'}`;
+      const button=document.createElement('button');button.dataset.requestId=request.id;button.textContent=request.status==='approved'?'Revoke writes':'Review write request';
+      button.onclick=async()=>{if(request.status==='approved'){try{await post(session,`write/${request.id}`,{confirm:true,approved:false});await refresh();}catch(error){feedback(error.message,true);}}else{pendingAccess={session,request};$('access-target').textContent=`${session.label} · Session ${session.session_id} · Agent ${request.client_id}`;$('access-error').textContent='';$('access-confirm').showModal();}};
+      element.append(line,button);
+    }
+    for(const wait of session.user_waits||[]){
+      const line=document.createElement('p');line.textContent=`Agent ${wait.client_id} is waiting for you.`;const button=document.createElement('button');button.textContent="I'm done";button.dataset.waitId=wait.id;
+      button.onclick=async()=>{try{await post(session,`wait/${wait.id}`,{confirm:true});await refresh();}catch(error){feedback(error.message,true);}};element.append(line,button);
+    }
+  }
+  $('cancel-write').onclick=()=>{$('access-confirm').close();pendingAccess=null;};
+  $('approve-write').onclick=async()=>{if(!pendingAccess)return;const {session,request}=pendingAccess;$('approve-write').disabled=true;try{await post(session,`write/${request.id}`,{confirm:true,approved:true});$('access-confirm').close();pendingAccess=null;feedback('Write access approved for this client.');await refresh();}catch(error){$('access-error').textContent=error.message;}finally{$('approve-write').disabled=false;}};
   function renderPicker(){
-    $('picker-label').textContent=`Sessions (${entries.length})`;
+    const requests=entries.reduce((n,s)=>n+(s.write_requests||[]).filter(r=>r.status==='pending').length+(s.user_waits||[]).length,0);
+    $('picker-label').textContent=`Sessions (${entries.length})${requests?' · '+requests+' request(s)':''}`;
     for(const [id,row] of rows)if(!entries.some(s=>s.id===id)){row.remove();rows.delete(id);}
     for(const session of entries){
       let row=rows.get(session.id);
@@ -68,11 +87,12 @@
         row=document.createElement('div');row.className='session-row';row.dataset.viewId=session.id;
         const select=document.createElement('button');select.className='session-select';select.onclick=()=>{const latest=entries.find(s=>s.id===session.id);if(latest)choose(latest);};
         const name=document.createElement('span');name.className='session-name';const info=document.createElement('span');info.className='session-info';select.append(name,info);
-        const actions=document.createElement('div');actions.className='row-actions';const pinButton=document.createElement('button');pinButton.className='pin';pinButton.onclick=()=>{const latest=entries.find(s=>s.id===session.id);if(latest)pin(latest);};actions.append(pinButton,closeButton(session));row.append(select,actions);rows.set(session.id,row);$('choices').append(row);
+        const actions=document.createElement('div');actions.className='row-actions';const pinButton=document.createElement('button');pinButton.className='pin';pinButton.onclick=()=>{const latest=entries.find(s=>s.id===session.id);if(latest)pin(latest);};actions.append(pinButton,closeButton(session));const controls=document.createElement('div');controls.className='operator-controls';row.append(select,actions,controls);rows.set(session.id,row);$('choices').append(row);
       }
       row.classList.toggle('current',session.id===selected);row.querySelector('.session-select').setAttribute('aria-current',session.id===selected?'true':'false');
       row.querySelector('.session-name').textContent=`${session.label} · ${session.session_id.slice(0,12)}${session.id===selected?' · Viewing':''}${session.pinned?' · Pinned for MCP':''}`;
       fillDetails(row.querySelector('.session-info'),session);const pinButton=row.querySelector('.pin');pinButton.textContent=session.pinned?'Unpin':'Pin for MCP';pinButton.setAttribute('aria-pressed',String(session.pinned));pinButton.title=session.pinned?'Allow idle cleanup; future connections no longer use this default':'Keep open and use for new MCP connections of this engine';
+      operatorControls(row.querySelector('.operator-controls'),session);
     }
   }
   function clearViewer(){$('viewer').hidden=true;$('viewer').removeAttribute('src');loadedId=null;$('view-status').hidden=true;}

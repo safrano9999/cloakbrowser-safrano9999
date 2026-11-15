@@ -23,6 +23,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
+from .security import redact_text
 
 if TYPE_CHECKING:
     from .bridge import BridgeState
@@ -80,6 +81,7 @@ class Desktop:
     created_at: float = field(default_factory=time.time)
     last_used_at: float | None = None
     viewers: int = 0
+    ever_viewed: bool = False
     _inspection: dict = field(default_factory=dict)
     _inspected_at: float = 0
     _inspect_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -325,9 +327,35 @@ class LiveViewManager:
                     if state.runtimes.get(desktop.engine) is not runtime or desktop.closed:
                         continue
                     active.append({**desktop.summary(), **inspection,
+                                   **self.bridge.control.operator_requests(runtime),
+                                   "title": redact_text(inspection.get("title") or "") or None,
+                                   "write_protected": desktop.ever_viewed,
                                    "pinned": self.bridge.pinned_sessions.get(desktop.engine) == (state.key, runtime)})
             return JSONResponse({"sessions": active},
                                 headers={"Cache-Control": "no-store"})
+
+        async def operator_action(request: Request):
+            if request.path_params["action"] not in {"write", "wait"}:
+                return JSONResponse({"error": "Unknown operation"}, status_code=404)
+            if not self.same_origin(request) or request.headers.get("x-cloak-live-view") != "1":
+                return JSONResponse({"error": "Same-origin operator confirmation required"}, status_code=403)
+            try:
+                body = await request.json()
+                if body.get("confirm") is not True or not isinstance(body.get("approved", True), bool):
+                    raise ValueError()
+            except (ValueError, AttributeError):
+                return JSONResponse({"error": "Explicit operator confirmation required"}, status_code=400)
+            desktop = self.desktops.get(request.path_params["view_id"])
+            state = self.bridge.sessions.get(desktop.session_id) if desktop else None
+            runtime = state.runtimes.get(desktop.engine) if state else None
+            if desktop is None or runtime is None or getattr(runtime, "live_view", None) is not desktop:
+                return JSONResponse({"error": "This runtime generation has ended"}, status_code=404)
+            from .session_control import SessionError
+            try:
+                return JSONResponse(self.bridge.control.operator_action(runtime, request.path_params["action"],
+                    request.path_params["identifier"], body.get("approved", True)))
+            except SessionError as error:
+                return JSONResponse({"error": str(error)}, status_code=404)
 
         async def pin_session(request: Request):
             if not self.same_origin(request) or request.headers.get("x-cloak-live-view") != "1":
@@ -378,6 +406,7 @@ class LiveViewManager:
                 reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", desktop.port), 5)
                 await ws.accept(subprotocol="binary" if "binary" in ws.scope.get("subprotocols", []) else None)
                 desktop.viewers += 1
+                desktop.ever_viewed = True
                 watching = True
 
                 async def from_browser():
@@ -409,5 +438,6 @@ class LiveViewManager:
         return Starlette(routes=[Route("/", page), Route("/view/{view_id}", page),
             Route("/api/sessions", sessions), Route("/api/sessions/{view_id}/close", close_session, methods=["POST"]),
             Route("/api/sessions/{view_id}/pin", pin_session, methods=["POST"]),
+            Route("/api/sessions/{view_id}/{action}/{identifier}", operator_action, methods=["POST"]),
             WebSocketRoute("/ws/{view_id}", websocket),
             Mount("/novnc", StaticFiles(directory=self.config.assets, check_dir=False))])

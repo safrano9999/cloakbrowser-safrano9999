@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import shlex
 import time
 from contextlib import AsyncExitStack
@@ -15,6 +16,7 @@ from mcp.client.stdio import stdio_client
 
 from .models import UpstreamToolSpec, tool_spec_from_mcp
 from .live_view import Desktop
+from .security import redact_text, safe_url
 
 
 class EngineStartError(RuntimeError):
@@ -119,6 +121,10 @@ class EngineRuntime:
     started_at: float | None = field(default=None, init=False)
     last_used: float = field(default_factory=time.monotonic, init=False)
     browser_started: bool = field(default=False, init=False)
+    created_at: float = field(default_factory=time.time, init=False)
+    last_used_at: float = field(default_factory=time.time, init=False)
+    protected: bool = field(default=False, init=False)
+    tabs: list[dict] | None = field(default=None, init=False)
     live_view: Desktop | None = field(default=None, init=False)
     _owner: asyncio.Task[None] | None = field(default=None, init=False)
     _ready: asyncio.Future[list[UpstreamToolSpec]] | None = field(default=None, init=False)
@@ -158,7 +164,10 @@ class EngineRuntime:
                     env=environment,
                 )
                 async with asyncio.timeout(30):
-                    read_stream, write_stream = await stack.enter_async_context(stdio_client(parameters))
+                    # Upstream stderr may echo arbitrary page/code content. Our
+                    # audit records safe identifiers and outcomes instead.
+                    error_sink = stack.enter_context(open(os.devnull, "w"))
+                    read_stream, write_stream = await stack.enter_async_context(stdio_client(parameters, errlog=error_sink))
                     session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
                     await session.initialize()
                     listed = await session.list_tools()
@@ -184,7 +193,7 @@ class EngineRuntime:
                     capacity=self.definition.name == "latest" and looks_like_capacity_error(exc),
                 ))
             else:
-                logging.getLogger(__name__).exception("Engine owner stopped unexpectedly")
+                logging.getLogger(__name__).error("Engine owner stopped unexpectedly (%s)", type(exc).__name__)
         finally:
             self.session = None
             if not self._ready.done():
@@ -198,6 +207,7 @@ class EngineRuntime:
             if self.session is None:
                 raise EngineStartError(self.definition.name, "engine session is unavailable")
             self.last_used = time.monotonic()
+            self.last_used_at = time.time()
             # Once dispatched, an exception is NEVER a retryable startup failure.
             result = await self.session.call_tool(name=name, arguments=arguments)
             self.last_used = time.monotonic()
@@ -209,6 +219,27 @@ class EngineRuntime:
             }:
                 self.browser_started = True
             return result
+
+    async def inspect_tabs(self) -> list[dict] | None:
+        """Bounded inspection of an existing upstream; never starts a browser."""
+        if self.session is None or self._closed:
+            return None
+        try:
+            async with asyncio.timeout(3):
+                async with self._lock:
+                    result = await self.session.call_tool("browser_tabs", {"action": "list"})
+            if result.is_error:
+                return None
+            text = "\n".join(getattr(c, "text", "") for c in result.content)
+            found = re.findall(r"^- (\d+):( \(current\))? \[(.*)\]\((.*)\)(?: \[crashed\])?$", text, re.M)
+            if not found and "No open tabs." not in text:
+                return None
+            self.tabs = [{"index": int(i), "current": bool(current),
+                          "title": redact_text(title), "url": safe_url(url)}
+                         for i, current, title, url in found]
+            return self.tabs
+        except (Exception,):
+            return None
 
     def request_stop(self) -> None:
         """Interrupt this runtime's SDK transport, including an in-flight call."""
