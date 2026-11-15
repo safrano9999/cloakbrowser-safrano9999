@@ -14,6 +14,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from .models import UpstreamToolSpec, tool_spec_from_mcp
+from .live_view import Desktop
 
 
 class EngineStartError(RuntimeError):
@@ -118,6 +119,7 @@ class EngineRuntime:
     started_at: float | None = field(default=None, init=False)
     last_used: float = field(default_factory=time.monotonic, init=False)
     browser_started: bool = field(default=False, init=False)
+    live_view: Desktop | None = field(default=None, init=False)
     _owner: asyncio.Task[None] | None = field(default=None, init=False)
     _ready: asyncio.Future[list[UpstreamToolSpec]] | None = field(default=None, init=False)
     _stop: asyncio.Event = field(default_factory=asyncio.Event, init=False)
@@ -144,10 +146,16 @@ class EngineRuntime:
             self.definition.cache_root.mkdir(parents=True, exist_ok=True)
             async with AsyncExitStack() as stack:
                 command, *args = self.definition.command
+                environment = self.definition.environment(self.profile)
+                if self.live_view is not None:
+                    environment.update(self.live_view.environment)
+                elif environment.get("CLOAK_NOVNC_ENABLED", "false").lower() in {"true", "1", "yes", "on"}:
+                    # Catalog probes do not need a browser window or a desktop.
+                    environment["PLAYWRIGHT_MCP_HEADLESS"] = "true"
                 parameters = StdioServerParameters(
                     command=command,
                     args=[*args, "--transport", "stdio"],
-                    env=self.definition.environment(self.profile),
+                    env=environment,
                 )
                 async with asyncio.timeout(30):
                     read_stream, write_stream = await stack.enter_async_context(stdio_client(parameters))
@@ -159,7 +167,15 @@ class EngineRuntime:
                 self.started_at = time.monotonic()
                 self.last_used = time.monotonic()
                 self._ready.set_result(self.tools)
-                await self._stop.wait()
+                waits = [asyncio.create_task(self._stop.wait())]
+                if self.live_view is not None:
+                    waits.append(asyncio.create_task(self.live_view.failed.wait()))
+                try:
+                    await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for task in waits:
+                        task.cancel()
+                    await asyncio.gather(*waits, return_exceptions=True)
         except Exception as exc:
             if not self._ready.done():
                 self._ready.set_exception(EngineStartError(
@@ -173,6 +189,8 @@ class EngineRuntime:
             self.session = None
             if not self._ready.done():
                 self._ready.cancel()
+            if self.live_view is not None:
+                await self.live_view.close()
 
     async def call(self, name: str, arguments: dict[str, Any]) -> Any:
         await self.start()
@@ -192,14 +210,20 @@ class EngineRuntime:
                 self.browser_started = True
             return result
 
+    def request_stop(self) -> None:
+        """Interrupt this runtime's SDK transport, including an in-flight call."""
+        self._closed = True
+        self._stop.set()
+
     async def close(self) -> None:
-        async with self._lock:
-            self._closed = True
-            self._stop.set()
-            if self._owner is not None:
-                await asyncio.shield(self._owner)
-            if self._ready is not None and self._ready.done() and not self._ready.cancelled():
-                self._ready.exception()  # consume errors if the initiating request was cancelled
-            self.tools = []
-            self.browser_started = False
+        # Do not wait on the call lock: a stuck navigation must remain closable.
+        self.request_stop()
+        if self._owner is not None:
+            await asyncio.shield(self._owner)
+        if self.live_view is not None:
+            await self.live_view.close()
+        if self._ready is not None and self._ready.done() and not self._ready.cancelled():
+            self._ready.exception()  # consume errors if the initiating request was cancelled
+        self.tools = []
+        self.browser_started = False
 

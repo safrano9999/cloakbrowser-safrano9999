@@ -14,6 +14,11 @@ on:
         required: true
         default: true
         type: boolean
+      publish_image:
+        description: "Publish validated images to GHCR; false runs validation only"
+        required: true
+        default: true
+        type: boolean
 
 concurrency:
   group: cloakbrowser-safrano9999-image
@@ -75,6 +80,7 @@ jobs:
           python -m pytest
       - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c
       - uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0
+        if: inputs.publish_image
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -98,7 +104,7 @@ jobs:
         env:
           CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
         run: |
-          docker run --detach --name cloakbrowser-smoke \
+          docker run --pull=never --detach --name cloakbrowser-smoke \
             --publish 127.0.0.1:13000:3000 \
             --env CLOAKBROWSER_LICENSE_KEY \
             "$IMAGE:$IMAGE_TAG-$ARCH"
@@ -111,13 +117,50 @@ jobs:
         env:
           MCP_ENDPOINT: http://127.0.0.1:13000/mcp
         run: python scripts/mcp_smoke.py
+      - name: Verify live view is disabled by default
+        run: |
+          docker exec cloakbrowser-smoke python3 -c 'import socket; s=socket.socket(); assert s.connect_ex(("127.0.0.1",6080)) != 0; s.close()'
+          docker exec cloakbrowser-smoke python3 -c 'from pathlib import Path; names={p.read_text().strip() for p in Path("/proc").glob("[0-9]*/comm") if p.exists()}; assert not names.intersection({"Xvfb","openbox","x11vnc"}), names'
+      - name: Install the live-view verification browser on the GitHub runner
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Start the optional noVNC service on the GitHub runner
+        run: |
+          docker rm --force cloakbrowser-smoke
+          docker run --pull=never --detach --name cloakbrowser-live \
+            --shm-size=512m \
+            --publish 127.0.0.1:13000:3000 \
+            --publish 127.0.0.1:16080:6080 \
+            --env CLOAK_NOVNC_ENABLED=true \
+            "$IMAGE:$IMAGE_TAG-$ARCH"
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:13000/healthz; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Verify separate noVNC views and exact session termination
+        env:
+          MCP_ENDPOINT: http://127.0.0.1:13000/mcp
+          NOVNC_ENDPOINT: http://127.0.0.1:16080
+        run: python scripts/novnc_smoke.py
+      - name: Save live-view screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: novnc-${{ matrix.architecture }}
+          path: artifacts/novnc-*.png
+          if-no-files-found: ignore
       - name: Container diagnostics
         if: always()
-        run: docker logs cloakbrowser-smoke || true
+        run: |
+          docker logs cloakbrowser-smoke || true
+          docker logs cloakbrowser-live || true
       - name: Clean up test container
         if: always()
-        run: docker rm --force cloakbrowser-smoke 2>/dev/null || true
+        run: docker rm --force cloakbrowser-smoke cloakbrowser-live 2>/dev/null || true
       - name: Publish tested architecture
+        if: inputs.publish_image
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -126,6 +169,7 @@ jobs:
 
   publish-manifest:
     needs: [prepare, build-test]
+    if: inputs.publish_image
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

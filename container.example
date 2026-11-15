@@ -17,9 +17,17 @@ CLOAKBROWSER_LICENSE_KEY=
 CLOAK_DEFAULT_ENGINE=latest
 CLOAK_AUTO_FALLBACK=true
 CLOAK_SESSION_IDLE_SECONDS=3600
+# noVNC is disabled by default; enable for per-session live views.
+CLOAK_NOVNC_ENABLED=false
+CLOAK_NOVNC_HOST=0.0.0.0
+CLOAK_NOVNC_PORT=6080
+CLOAK_NOVNC_RESOLUTION=1440x900
 AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock
 AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3
 
 # Keep deployment generation from adding implicit pulls.
 ADDITIONAL_LINE=Pull=never
+# Inside the Podman network use http://CONTAINER_NAME:6080/ directly.
+# Optional host access: set this to PublishPort=127.0.0.1:6080:6080
+ADDITIONAL_LINE_1=
 

@@ -19,6 +19,9 @@ cloakbrowser-bridge = "cloakbrowser_bridge.__main__:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+cloakbrowser_bridge = ["live_view.html"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 addopts = "-q"

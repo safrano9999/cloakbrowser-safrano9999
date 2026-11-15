@@ -22,7 +22,7 @@ WORKDIR /opt/cloakbrowser-bridge
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates python3 python3-pip tar \
+      ca-certificates python3 python3-pip tar novnc x11vnc xvfb xauth openbox \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=legacy /legacy.tar.gz /tmp/cloakbrowser-legacy.tar.gz
@@ -52,12 +52,16 @@ ENV HOME=/home/node \
     CLOAK_LEGACY_BINARY_PATH=/opt/cloakbrowser-146/cloakbrowser \
     CLOAK_DEFAULT_ENGINE=latest \
     CLOAK_AUTO_FALLBACK=true \
+    CLOAK_NOVNC_ENABLED=false \
+    CLOAK_NOVNC_HOST=0.0.0.0 \
+    CLOAK_NOVNC_PORT=6080 \
+    CLOAK_NOVNC_RESOLUTION=1440x900 \
     AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock \
     AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3 \
     CLOAKBROWSER_AUTO_UPDATE=false
 
 VOLUME ["/data"]
-EXPOSE 3000
+EXPOSE 3000 6080
 
 # Replace the base image's launcher-socket probe: this image owns an HTTP bridge.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

@@ -110,7 +110,8 @@ def create_server(bridge: BridgeState | None = None) -> FastMCP:
 
     @server.custom_route("/healthz", methods=["GET"])
     async def health(_: Any) -> JSONResponse:
-        return JSONResponse({"ready": not bridge._closed}, status_code=503 if bridge._closed else 200)
+        ready = not bridge._closed and bridge.live_view.ready
+        return JSONResponse({"ready": ready}, status_code=200 if ready else 503)
 
     @server.tool
     async def cloakbrowser_engines() -> dict[str, Any]:

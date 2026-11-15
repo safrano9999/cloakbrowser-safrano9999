@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CloakBrowser · Live</title>
+<style>
+  :root{font:16px system-ui,sans-serif;color:#e8edf7;background:#111722;color-scheme:dark}
+  *{box-sizing:border-box}body{margin:0}header{height:72px;display:flex;align-items:center;gap:20px;padding:16px 28px;border-bottom:1px solid #30394b;background:#171f2e}
+  h1{font-size:19px;margin:0}a{color:#9fc4ff;text-decoration:none}a:hover{text-decoration:underline}
+  main{max-width:1100px;margin:40px auto;padding:0 24px}.muted{color:#aab6cb}#notice{min-height:24px}
+  #sessions{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;margin-top:24px}
+  article{position:relative;border:1px solid #354057;border-radius:12px;background:#1a2435;padding:22px}
+  article a{display:block;padding:12px 0;font-size:18px}code{font-size:12px;overflow-wrap:anywhere}
+  .badge{display:inline-block;border-radius:6px;padding:5px 9px;background:#293d5e;font-weight:650}
+  .close{border:1px solid #ba4e60;border-radius:7px;background:#4d2230;color:#ffbdc5;font:700 23px/1 system-ui;cursor:pointer;width:34px;height:34px}
+  article .close{position:absolute;right:16px;top:16px}.close:hover{background:#792b3d}.close:disabled{opacity:.45;cursor:wait}
+  #view-close{margin-left:auto}iframe{border:0;display:block;width:100%;height:calc(100dvh - 72px)}
+  .error{color:#ffbdc5}[hidden]{display:none!important}dialog{max-width:470px;border:1px solid #58677f;border-radius:12px;padding:25px;background:#1a2435}
+  dialog::backdrop{background:#0009}dialog button{padding:10px 16px;border-radius:7px;border:1px solid #64718b;cursor:pointer;margin:8px 6px 0 0}
+  #confirm-close{background:#9f3449;color:white;border-color:#cc6379}
+</style>
+<header><a href="/" aria-label="Zur Sitzungsübersicht">CloakBrowser</a><h1 id="heading">Live-Sitzungen</h1><button id="view-close" class="close" hidden aria-label="Diese Browser-Sitzung beenden" title="Browser-Sitzung beenden">×</button></header>
+<main id="overview"><p class="muted">Wähle eine aktive Browser-Sitzung. Jede Ansicht gehört zu genau einer Sitzung und Engine.</p><p id="notice" role="status" aria-live="polite"></p><section id="sessions" aria-label="Aktive Browser-Sitzungen"></section></main>
+<iframe id="viewer" title="Live-Ansicht der gewählten Browser-Sitzung" hidden allow="clipboard-read; clipboard-write"></iframe>
+<dialog id="confirm"><h2>Browser-Sitzung beenden?</h2><p id="target"></p><p>Der Browser dieser Sitzung wird geschlossen. Ungespeicherte Eingaben können verloren gehen.</p><button id="confirm-close">Sitzung beenden</button><button id="cancel">Abbrechen</button></dialog>
+<script>
+  const $ = id => document.getElementById(id);
+  const selected = location.pathname.startsWith('/view/') ? location.pathname.split('/')[2] : null;
+  let pending = null, busy = false, current = null, loaded = false;
+  function notice(text, error=false) { $('notice').textContent=text; $('notice').className=error?'error':''; }
+  function ask(session) {
+    if(busy) return;
+    pending=session;
+    $('target').textContent=`${session.label} · Sitzung ${session.session_id}`;
+    $('confirm').showModal();
+  }
+  $('cancel').onclick=()=>{$('confirm').close();pending=null;};
+  $('view-close').onclick=()=>{if(current) ask(current);};
+  $('confirm-close').onclick=async()=>{
+    if(!pending || busy) return;
+    const session=pending; busy=true;
+    $('confirm-close').disabled=true; $('cancel').disabled=true;
+    $('confirm-close').textContent='Wird beendet …';
+    try {
+      const response=await fetch(`/api/sessions/${encodeURIComponent(session.id)}/close`, {
+        method:'POST',headers:{'Content-Type':'application/json','X-Cloak-Live-View':'1'},body:JSON.stringify({confirm:true})});
+      const result=await response.json();
+      if(!response.ok || result.released!==true) throw new Error(response.status===404?'Diese Ansicht ist nicht mehr aktiv.':'Die Sitzung konnte nicht vollständig beendet werden.');
+      $('confirm').close(); pending=null;
+      if(selected) { $('viewer').hidden=true; $('viewer').removeAttribute('src'); $('overview').hidden=false; $('view-close').hidden=true; }
+      notice('Browser-Sitzung beendet.');
+      await refresh();
+    } catch(error) { $('target').textContent=error.message; }
+    finally { busy=false; $('confirm-close').disabled=false; $('cancel').disabled=false; $('confirm-close').textContent='Sitzung beenden'; }
+  };
+  $('confirm').addEventListener('cancel', event=>{if(busy) event.preventDefault();});
+  async function refresh() {
+    try {
+      const response=await fetch('/api/sessions',{cache:'no-store'});
+      if(!response.ok) throw new Error('Sitzungsübersicht momentan nicht erreichbar.');
+      const {sessions}=await response.json();
+      if(selected) {
+        current=sessions.find(session=>session.id===selected);
+        if(!current) {
+          $('viewer').hidden=true; $('viewer').removeAttribute('src'); $('view-close').hidden=true; $('overview').hidden=false;
+          if(loaded) notice('Diese Browser-Sitzung ist beendet.'); else notice('Diese Ansicht ist nicht mehr aktiv.');
+          return;
+        }
+        $('heading').textContent=`${current.label} · ${current.session_id.slice(0,12)}`;
+        $('view-close').hidden=false;
+        if(!current.ready) { $('overview').hidden=false; $('viewer').hidden=true; notice('Die Anzeige ist nicht mehr erreichbar. Du kannst diese Sitzung über × beenden.',true); return; }
+        if(!loaded) {
+          $('viewer').src='/novnc/vnc.html?'+new URLSearchParams({autoconnect:'true',resize:'scale',path:`ws/${selected}`});
+          loaded=true;
+        }
+        $('overview').hidden=true; $('viewer').hidden=false;
+        return;
+      }
+      $('sessions').replaceChildren();
+      if(!sessions.length) notice('Noch keine aktive Browser-Sitzung. Sobald MCP einen Browser verwendet, erscheint er hier.');
+      else if(!$('notice').textContent.includes('beendet')) notice(`${sessions.length} aktive Browser-Sitzung${sessions.length===1?'':'en'}`);
+      for(const session of sessions) {
+        const card=document.createElement('article');
+        const badge=document.createElement('span');badge.className='badge';badge.textContent=session.label;
+        const close=document.createElement('button');close.className='close';close.textContent='×';close.title='Browser-Sitzung beenden';close.setAttribute('aria-label',`${session.label}: Sitzung ${session.session_id} beenden`);close.onclick=()=>ask(session);
+        const link=document.createElement('a');link.href=session.url;link.target='_blank';link.rel='noopener';link.textContent=session.ready?'Live-Ansicht öffnen ↗':'Anzeige nicht erreichbar';
+        const label=document.createElement('code');label.textContent=session.session_id;
+        card.append(badge,close,link,label);$('sessions').append(card);
+      }
+    } catch(error) { if(!selected || !loaded) notice(error.message,true); }
+  }
+  refresh();setInterval(refresh,4000);
+</script>
+</html>

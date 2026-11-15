@@ -26,7 +26,7 @@ When `latest` is occupied, has a busy profile, or reports a license/session-capa
 
 `CLOAK_AUTO_FALLBACK=true` enables fallback only when the latest child fails before a tool call is sent and the failure is positively identified as a capacity or launch blockage. The bridge never blindly repeats a possibly completed click, submission, or other side effect on another engine. `cloakbrowser_release` requires the exact bridge-owned session id and `confirm=true`; it cannot forcibly clear a provider-side seat or an unregistered stale lock.
 
-Every fallback returns the blockage, actual engine and release question in both text and `_meta.cloakbrowser`. A capacity error after dispatch is returned as an error without replaying the operation; the next independent call can use 146 with a separate profile. Explicit `engine` selection is respected. Closing a session waits for its in-flight operation before releasing its profile reservation. Each internal SDK connection owns a dedicated task throughout startup and shutdown.
+Every fallback returns the blockage, actual engine and release question in both text and `_meta.cloakbrowser`. A capacity error after dispatch is returned as an error without replaying the operation; the next independent call can use 146 with a separate profile. Explicit `engine` selection is respected. Normal session deletion waits for its in-flight operation before releasing its profile reservation. The explicitly confirmed noVNC close can interrupt the selected runtime's in-flight operation; that operation is never replayed. Each internal SDK connection owns a dedicated task throughout startup and shutdown.
 
 ## Profiles and licensing
 
@@ -46,7 +46,7 @@ The same profile must never be opened concurrently or reused automatically by th
 
 Initialize metadata is retained for subsequent requests. Profile reservations belong to a `(session, engine)` pair: switching engines while the same configured profile is still in use is rejected. A successful MCP HTTP `DELETE` closes that session's child processes and releases its reservations.
 
-The legacy archives are pinned in `Containerfile` to CloakBrowser Chromium `146.0.7680.177.5` on Linux x86_64 and `146.0.7680.177.3` on Linux arm64, with the release SHA-256 values recorded in the `ADD --checksum` lines. The current CloakBrowser MCP wrapper's compatibility with a keyless custom v146 executable must still be verified by the later GitHub Actions smoke run; the code keeps `CLOAK_LEGACY_COMMAND` configurable for a compatible legacy wrapper if required.
+The legacy archives are pinned in `Containerfile` to CloakBrowser Chromium `146.0.7680.177.5` on Linux x86_64 and `146.0.7680.177.3` on Linux arm64, with the release SHA-256 values recorded in the `ADD --checksum` lines. GitHub Actions verifies the wrapper with the keyless v146 executable on both architectures; `CLOAK_LEGACY_COMMAND` remains configurable.
 
 This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries remain subject to their upstream terms; the binary terms prohibit redistributing it as a general OEM/SaaS service without the required license. Keep the GHCR package private.
 
@@ -65,10 +65,14 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 | `CLOAK_LATEST_PROFILE_ROOT` | `/data/profiles/latest` | Generated latest profiles |
 | `CLOAK_LEGACY_PROFILE_ROOT` | `/data/profiles/146` | Generated legacy profiles |
 | `CLOAK_SESSION_IDLE_SECONDS` | `3600` | Local idle cleanup; `0` disables it |
+| `CLOAK_NOVNC_ENABLED` | `false` | Optional live-view overview and one display per session/engine |
+| `CLOAK_NOVNC_HOST` | `0.0.0.0` | Bind inside the container network |
+| `CLOAK_NOVNC_PORT` | `6080` | Single HTTP/WebSocket port for all live views |
+| `CLOAK_NOVNC_RESOLUTION` | `1440x900` | Virtual display size, up to 4096×2160 |
 | `AGI_MEMORY_SOCKET` | `/data/claude-memory/memory.sock` | Internal Unix socket for the four AGI tools |
 | `AGI_MEMORY_DB` | `/data/claude-memory/memory.sqlite3` | Persistent, inspectable SQLite note store |
 
-The endpoint remains one listener. Do not expose separate latest/146 ports.
+MCP remains one listener. The optional noVNC listener uses one additional port for all engines and sessions.
 
 `GET /healthz` checks the HTTP bridge event loop on the same listener and replaces the base image's launcher-specific healthcheck. It does not launch a browser. The runner smoke check negotiates MCP, accepts the empty notification acknowledgement and reads SSE responses without waiting for the stream to close.
 
@@ -80,6 +84,26 @@ The socket service is mirrored from `safrano9999/claude-memory-mcp` commit `ae04
 
 Use the generated/deployment examples under `deploy/`. The examples set `Pull=never` / `pull_policy: never` because local image adoption is handled through the Smart1 workflow. The runtime reference is always `ghcr.io/safrano9999/cloakbrowser-safrano9999:latest`; version tags are additional publication tags.
 
+## Optional noVNC live views
+
+Set `CLOAK_NOVNC_ENABLED=true` in the runtime environment. With the default `false`, no live-view listener, Xvfb, window manager, or VNC server is started. Opening the overview never creates a browser or consumes a license seat. Displays are created only for the bridge's actual engine runtimes; catalog probes stay headless.
+
+Open `http://cloakbrowser-mcp:6080/` from the same Podman network (or use the configured container name). The overview lists each active session and engine separately: **⭐ latest** and **146**. Each has its own Xvfb display and browser window. Multiple 146 sessions can be watched in separate tabs, alongside a latest session when the license allows it. noVNC provides the viewer; this bridge provides the session selection and close controls. This does not change upstream license/session limits.
+
+Each entry and live-view page has a red **×**. Confirming closes only that exact runtime generation, including its browser process and display. Its profile remains reserved until shutdown finishes. The close continues if the requesting browser tab disconnects. Old view URLs cannot close a replacement session. Closing only the viewing tab disconnects the viewer and leaves the MCP browser running. A later MCP browser request can create a new runtime with a new live-view identifier.
+
+The viewer is an internal control interface for the same trusted operators as MCP. Raw VNC binds only to container loopback; the noVNC listener carries the HTTP and WebSocket connections. The close API requires an explicit same-origin confirmation. Existing reverse-proxy authentication must cover the whole live-view listener when routing it beyond the trusted network.
+
+No host port mapping is needed for Podman-network access. The `config.sh` examples retain `ADDITIONAL_LINE=Pull=never` and provide an empty `ADDITIONAL_LINE_1`. For optional loopback host access, set:
+
+```ini
+CLOAK_NOVNC_ENABLED=true
+CLOAK_NOVNC_PORT=6080
+ADDITIONAL_LINE_1=PublishPort=127.0.0.1:6080:6080
+```
+
+Run the existing `config.sh` generation flow after changing its configuration. This additional line affects the generated Quadlet; for Compose, use the commented `ports` example in `deploy/compose.yml`. Port publishing and the runtime enable switch are independent. Keep the same switch value across runtime configuration files: a later `EnvironmentFile` can override an earlier one.
+
 ## Development checks
 
 The source tests cover schema merging, key isolation, safe fallback, real SDK child lifecycle, HTTP initialize/delete, profile ownership, socket contention and large memory messages:
@@ -89,5 +113,5 @@ python3 -m compileall -q src tests
 python3 -m pytest
 ```
 
-These checks do not start a browser or build an image. Image builds and container smoke tests are deliberately confined to the manual GitHub Actions workflow in `.github/workflows/container-image.yml`.
+Run the full source checks, image builds, browser/desktop checks and restart checks on GitHub-hosted Actions runners. The manual workflow in `.github/workflows/container-image.yml` tests both native architectures with live view off and on, including streamed browser pixels, parallel sessions, exact termination, stale links and display cleanup. Its `publish_image=false` mode validates without publishing an image. Local image adoption remains a separate Smart1 operation.
 

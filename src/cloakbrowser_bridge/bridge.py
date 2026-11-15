@@ -13,6 +13,7 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import TextContent
 
 from .memory_client import MemoryClient, MemoryClientError
+from .live_view import LiveViewManager
 from .models import ENGINE_NAMES, EngineName, UpstreamToolSpec, merge_tool_catalog
 from .runtime import EngineDefinition, EngineRuntime, EngineStartError, looks_like_capacity_error
 
@@ -144,6 +145,8 @@ class BridgeState:
         self._catalog_updated = 0.0
         self._janitor_task: asyncio.Task[None] | None = None
         self._closed = False
+        self.live_view = LiveViewManager(self)
+        self._view_closures: set[asyncio.Task] = set()
         self.memory = MemoryClient(
             socket_path=os.getenv("AGI_MEMORY_SOCKET", "/data/claude-memory/memory.sock"),
             database=os.getenv("AGI_MEMORY_DB", "/data/claude-memory/memory.sqlite3"),
@@ -151,6 +154,7 @@ class BridgeState:
 
     async def start(self) -> None:
         self._closed = False
+        await self.live_view.start()
         if self.config.session_idle_seconds > 0 and self._janitor_task is None:
             self._janitor_task = asyncio.create_task(self._janitor())
 
@@ -166,7 +170,11 @@ class BridgeState:
             for key in keys:
                 await self.release_session(key)
         finally:
-            await self.memory.close()
+            try:
+                await asyncio.gather(*self._view_closures, return_exceptions=True)
+                await self.live_view.close()
+            finally:
+                await self.memory.close()
 
     async def _janitor(self) -> None:
         interval = max(5.0, min(60.0, self.config.session_idle_seconds / 4))
@@ -300,11 +308,15 @@ class BridgeState:
             self.profile_owners[profile] = identity
         runtime = EngineRuntime(self.definitions[engine], profile)
         try:
+            if self.live_view.config.enabled:
+                runtime.live_view = await self.live_view.open(state.key, engine)
             await runtime.start()
         except BaseException:
             try:
                 await runtime.close()
             finally:
+                if getattr(runtime, "live_view", None) is not None:
+                    await self.live_view.discard(runtime.live_view)
                 async with self._sessions_lock:
                     if self.profile_owners.get(profile) == identity:
                         self.profile_owners.pop(profile, None)
@@ -439,11 +451,43 @@ class BridgeState:
         if runtime is None:
             return False
         await runtime.close()
+        if getattr(runtime, "live_view", None) is not None:
+            await self.live_view.discard(runtime.live_view)
         state.runtimes.pop(engine, None)
         async with self._sessions_lock:
             if self.profile_owners.get(runtime.profile) == (state.key, engine):
                 self.profile_owners.pop(runtime.profile, None)
         return True
+
+    async def release_live_view(self, view_id: str) -> bool:
+        """Close only this runtime generation, even if the HTTP caller leaves."""
+        desktop = self.live_view.desktops.get(view_id)
+        if desktop is None:
+            return False
+
+        async def release() -> bool:
+            state = self.sessions.get(desktop.session_id)
+            if state is None:
+                return False
+            runtime = state.runtimes.get(desktop.engine)
+            if runtime is None or getattr(runtime, "live_view", None) is not desktop:
+                return False
+            # Signal the exact captured owner before taking the session lock.
+            # This also interrupts an in-flight navigation holding that lock.
+            runtime.request_stop()
+            async with state.lock:
+                if state.runtimes.get(desktop.engine) is not runtime:
+                    return False
+                return await self._release_engine_locked(state, desktop.engine)
+
+        task = asyncio.create_task(release())
+        self._view_closures.add(task)
+        def finished(done: asyncio.Task) -> None:
+            self._view_closures.discard(done)
+            if not done.cancelled():
+                done.exception()
+        task.add_done_callback(finished)
+        return await asyncio.shield(task)
 
     async def release_session(self, session_key: str, *, idle_before: float | None = None) -> bool:
         async with self._sessions_lock:
@@ -510,6 +554,8 @@ class BridgeState:
             "auto_fallback": self.config.auto_fallback,
             "ownership_scope": "bridge-local; provider-wide seat state may be unknown",
             "memory": self.memory.status(),
+            "live_view": {"enabled": self.live_view.config.enabled,
+                          "port": self.live_view.config.port if self.live_view.config.enabled else None},
         }
 
     async def guide(self) -> str:
