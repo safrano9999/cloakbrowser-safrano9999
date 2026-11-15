@@ -71,7 +71,15 @@ class MemoryClient:
                     f"AGI memory service exited with code {self._process.returncode}"
                 )
             if self.socket_path.exists():
-                return
+                try:
+                    reader, writer = await asyncio.open_unix_connection(self.socket_path)
+                    writer.close()
+                    await writer.wait_closed()
+                    return
+                except OSError:
+                    # A stale socket can exist for a few milliseconds while the
+                    # child replaces it. Keep waiting for the live listener.
+                    pass
             await asyncio.sleep(0.05)
         raise MemoryClientError(
             f"AGI memory service did not create its socket at {self.socket_path}"
