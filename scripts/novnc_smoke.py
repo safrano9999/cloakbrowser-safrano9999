@@ -122,7 +122,7 @@ def main():
                 view_a.locator("#view-close").click()
                 expect(view_a.locator("#confirm")).to_be_visible()
                 view_a.locator("#confirm-close").click()
-                expect(view_a.locator("#notice")).to_contain_text("beendet", timeout=30000)
+                expect(view_a.locator("#notice")).to_contain_text("closed", timeout=30000)
                 remaining = sessions()
                 assert [entry["id"] for entry in remaining] == [second["id"]]
                 assert not browser_processes(first["session_id"]), "The actual browser process must exit"
