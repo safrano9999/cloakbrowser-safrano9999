@@ -121,10 +121,13 @@ def requested_profile(meta: dict[str, Any]) -> str | None:
 
 
 def _tool_result(result: Any) -> ToolResult:
-    if isinstance(result, ToolResult):
-        return result
     try:
-        return ToolResult.from_mcp_result(result)
+        normalized = result if isinstance(result, ToolResult) else ToolResult.from_mcp_result(result)
+        # from_mcp_result caches the original wire object. Returning that wrapper
+        # after editing metadata/redaction silently discards those edits. Build
+        # a fresh result so every public field is serialized from current state.
+        return ToolResult(content=normalized.content, structured_content=normalized.structured_content,
+                          meta=normalized.meta, is_error=normalized.is_error)
     except Exception:
         payload = result.model_dump(by_alias=False) if hasattr(result, "model_dump") else {}
         return ToolResult(

@@ -7,6 +7,9 @@ import pytest
 from cloakbrowser_bridge.bridge import BridgeToolError
 from cloakbrowser_bridge.live_view import Desktop
 from cloakbrowser_bridge.security import read_operation, redact, safe_url
+from cloakbrowser_bridge.security import sanitize_result
+from cloakbrowser_bridge.bridge import _tool_result
+from mcp.types import CallToolResult, TextContent
 from test_regressions import seeded_bridge, stub, http_request
 from test_live_view import HEADERS, owned
 
@@ -187,3 +190,14 @@ def test_stateless_request_ids_cannot_become_write_identities(stub, monkeypatch)
         assert "Existing page" in json.dumps((await bridge.control.attach("request:1", "direct", "latest"))["tabs"])
         await bridge.close()
     asyncio.run(run())
+
+
+def test_metadata_and_redaction_reach_serialized_mcp_result():
+    upstream = CallToolResult(content=[TextContent(type="text", text="token=private")],
+                              structured_content={"cookie": "private"}, is_error=False)
+    result = _tool_result(upstream)
+    result.meta = {"cloakbrowser": {"session_id": "browser-A"}}
+    wire = sanitize_result(result).to_mcp_result()
+    assert wire.meta["cloakbrowser"]["session_id"] == "browser-A"
+    assert "private" not in wire.content[0].text
+    assert wire.structured_content["cookie"] == "[REDACTED]"

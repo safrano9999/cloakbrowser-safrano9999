@@ -271,6 +271,8 @@ def test_http_delete_detaches_runtime_by_default(stub, tmp_path):
                 "name": "browser_snapshot", "arguments": {"browser_session_id": key},
             }}, new_headers)
             assert status == 200 and str(runtime.profile) in body
+            wire = json.loads(next((line[5:] for line in body.splitlines() if line.startswith("data:")), body))
+            assert wire["result"]["_meta"]["cloakbrowser"]["session_id"] == key
             assert sum(len(s.runtimes) for s in bridge.sessions.values()) == 1
             assert stub.calls[-1][2] == runtime.profile
 
