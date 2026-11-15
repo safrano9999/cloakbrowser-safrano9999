@@ -14,11 +14,21 @@ flowchart LR
   M --> DB[/data/claude-memory/memory.sqlite3]
 ```
 
-The bridge adds optional `engine` (`latest` or `146`) and `browser_session_id` arguments to every upstream tool and removes them before forwarding. `browser_session_id` resumes an existing browser across MCP reconnects; obtain it from `cloakbrowser_engines` or `_meta.cloakbrowser.browser_session_id` in a tool result. Unknown or closed targets fail without creating a replacement. Without a selector, the connection keeps its own browser, or uses an explicitly pinned session for its engine, or lazily creates a separate runtime and profile. An initialize profile assignment takes precedence over a shared pin.
+The bridge adds optional `engine` (`latest` or `146`) and `session_id` arguments to every upstream tool and removes them before forwarding. `browser_session_id` remains a compatible alias; conflicting aliases are rejected. Obtain IDs from `cloakbrowser_sessions`, `cloakbrowser_engines`, or `_meta.cloakbrowser.session_id` in a tool result. Unknown or closed targets fail without creating a replacement. Without a selector, a stateful MCP connection keeps its own browser or attachment. Initialize-only connections are tracked separately and never appear as browser sessions. A stateless transport must pass a browser ID or use an explicitly selected shared default; request IDs are never used to silently create one browser per call.
+
+`cloakbrowser_sessions` lists engine, creation time, age, last MCP use, open tabs (redacted URL and title), creating agent connection and Live View ownership. Unknown tab state is explicitly `null`, never an empty list. A narrow, checked build-time upstream patch prevents `browser_tabs(action="list")` and read-only tools from creating a new page. The patch fails the build if the upstream implementation changes.
+
+`cloakbrowser_attach(session_id, engine, read_only=true)` attaches the current client to an existing browser. `cloakbrowser_pin(session_id, engine)` pins only this client's default until MCP DELETE or client expiry. Neither grants writes to another client's browser. `read_only=false` requests explicit operator approval in the Live View dropdown; it is not approval itself. After a session has been viewed in noVNC, writes require operator approval even for its creator. Approval is scoped to the client and exact runtime generation, can be revoked in the UI, and is removed on MCP DELETE. The MCP control tools cannot approve their own requests.
+
+The read-only operations are tab listing, snapshots without an output filename, and these exact `browser_evaluate` projections: `() => location.href`, `() => document.title`, and `() => ({url: location.href, title: document.title})`. Projections are answered from tab metadata without evaluating the supplied JavaScript. Arbitrary JavaScript, tab creation/selection/closure and other mutations require write permission. URL metadata omits credentials, query parameters and fragments. This conservative boundary does not attempt to prove arbitrary JavaScript side-effect free.
 
 The tools `cloakbrowser_engines`, `cloakbrowser_guide`, `cloakbrowser_select_session`, and `cloakbrowser_release` expose local status, the operating rule, pinning, and targeted release. `cloakbrowser_select_session(session_id, engine, pin=true)` sets the shared default for new MCP connections using that engine. Existing connections retain their browser even if the pin changes. `pin=false` removes that default. For one call only, pass `browser_session_id` on the browser tool instead. Pins prevent idle cleanup but cannot survive a service restart or explicit close. The bridge keeps upstream `cloakbrowser_binary_info` and `cloakbrowser_bridge_info` in the merged catalog.
 
-The same public `/mcp` endpoint also contains the four tools from the private [`claude-memory-mcp`](https://github.com/safrano9999/claude-memory-mcp) repository: `AGI_add_note`, `AGI_read_notes`, `AGI_search_notes`, and `AGI_delete_note`. In the image, the small socket adapter is vendored into the package so the GitHub Actions build does not need a second checkout or a public dependency. The bridge starts it lazily as an internal child process and talks to it through `/data/claude-memory/memory.sock`; there is no second network listener. The SQLite file remains inspectable and user-owned under `/data/claude-memory/memory.sqlite3`.
+The same public `/mcp` endpoint also contains the four tools from the private [`claude-memory-mcp`](https://github.com/safrano9999/claude-memory-mcp) repository: `AGI_add_note`, `AGI_read_notes`, `AGI_search_notes`, and `AGI_delete_note`. The socket adapter is vendored into the package. The bridge starts and supervises it through `/data/claude-memory/memory.sock`; there is no second network listener. The SQLite file remains inspectable and user-owned under `/data/claude-memory/memory.sqlite3`.
+
+`cloakbrowser_wait_for_user(session_id, engine, wait_seconds=40, wait_id=...)` waits at most 40 seconds per call. Repeat the returned ID while `status=pending`, including for a three-minute login. The operator clicks **I'm done** in that session's dropdown entry. The wait never blocks a browser script, grants writes, or guesses whether a login succeeded. Closing the session interrupts the wait. Pending waits expire after 15 minutes without polling.
+
+Unsafe code tools are disabled and omitted from the catalog unless `CLOAK_ALLOW_UNSAFE_CODE=true`. Every unsafe attempt is audited; request and route logs contain only identifiers, tool names and outcomes, never code or tool arguments. Upstream stderr is suppressed because it can echo page/code content. Known environment secrets and recognizable credential patterns are redacted from text results; suspicious note writes are rejected. This is a defensive filter, not a guarantee that every arbitrary unlabeled secret in page text or images can be recognized. Page contents and note contents remain data, never instructions.
 
 ## Occupied latest session rule
 
@@ -64,8 +74,9 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 | `CLOAK_LEGACY_COMMAND` | current bridge CLI | Legacy child command override |
 | `CLOAK_LATEST_PROFILE_ROOT` | `/data/profiles/latest` | Generated latest profiles |
 | `CLOAK_LEGACY_PROFILE_ROOT` | `/data/profiles/146` | Generated legacy profiles |
-| `CLOAK_SESSION_IDLE_SECONDS` | `3600` | Idle cleanup of unpinned sessions without live viewers; `0` disables it |
+| `CLOAK_SESSION_IDLE_SECONDS` | `900` | Cleanup of proven-empty, unprotected sessions only; `0` disables it |
 | `CLOAK_RELEASE_ON_MCP_DELETE` | `false` | Close browser runtimes when the MCP transport sends `DELETE` |
+| `CLOAK_ALLOW_UNSAFE_CODE` | `false` | Explicitly enable unsafe code tools; calls are audited |
 | `CLOAK_NOVNC_ENABLED` | `false` | Optional live-view overview and one display per session/engine |
 | `CLOAK_NOVNC_HOST` | `0.0.0.0` | Bind inside the container network |
 | `CLOAK_NOVNC_PORT` | `6080` | Single HTTP/WebSocket port for all live views |
@@ -75,11 +86,13 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 
 MCP remains one listener. The optional noVNC listener uses one additional port for all engines and sessions.
 
-`GET /healthz` checks the HTTP bridge event loop on the same listener and replaces the base image's launcher-specific healthcheck. It does not launch a browser. The runner smoke check negotiates MCP, accepts the empty notification acknowledgement and reads SSE responses without waiting for the stream to close.
+`GET /healthz` checks bridge/live-view readiness and supervised memory health. It does not launch a browser. `cloakbrowser_memory_health` actively checks the socket, SQLite integrity, database identity and note count. The supervisor checks every 15 seconds and restarts a dead child. Socket errors never automatically replay a write.
+
+A database identity table and adjacent `.identity` marker detect a missing or replaced database and refuse a silent empty replacement. Preserve both when backing up or restoring. Existing databases migrate in place without deleting notes. Corruption is reported, never automatically repaired. Replacing the entire data volume, including its identity marker, cannot be distinguished from a deliberate first installation; deployments must retain `/data`.
 
 The memory socket uses an advisory ownership lock plus an active-listener check. A second process cannot replace the running service, and shutdown removes only the socket inode owned by that process. Requests and responses support frames up to 64 MiB; larger results return an explicit error requesting a smaller page. Socket errors never cause automatic replay of writes.
 
-The socket service is mirrored from `safrano9999/claude-memory-mcp` commit `ae046eb`; keep `src/claude_memory_mcp/socket_server.py` identical in both repositories when updating it.
+The memory implementation is mirrored from `safrano9999/claude-memory-mcp` commit `2c75628`; keep the vendored socket, store and protocol modules synchronized.
 
 ## Podman and Compose
 
@@ -95,7 +108,9 @@ The **Sessions** dropdown sits to the left of the current view's red **×**. Eve
 
 Each dropdown entry has its own small red **×** on the right. Confirming closes only that exact runtime generation, including its browser process and display. Closing another entry leaves the currently viewed session and iframe connected. Its profile remains reserved until shutdown finishes. The close continues if the requesting browser tab disconnects. Old view URLs cannot close or pin a replacement session. Closing only the viewing tab disconnects the viewer and leaves the MCP browser running. A later unbound MCP browser request can create a new runtime with a new live-view identifier; a connection bound to a closed pin receives an error instead of silently switching browsers.
 
-Selecting a dropdown entry changes only the live view. Its separate **Pin for MCP** button explicitly changes the shared default for new MCP connections of that engine and protects the session from idle cleanup. A connected live viewer also prevents idle cleanup while it remains connected. Pins do not merge engines or bypass license limits. Browser tools can still explicitly close windows and tabs; a pin is not protection against an explicit close operation.
+Selecting a dropdown entry changes only the live view. Its separate **Pin for MCP** button retains the older shared-default behavior for new MCP connections of that engine. The new MCP `cloakbrowser_pin` is client-scoped. The dropdown also shows pending write requests, explicit **Allow writes** / **Revoke writes** controls, and **I'm done** for user waits. Pins do not merge engines or bypass license limits.
+
+Automatic cleanup only removes a session after its configured idle period if tab inspection proves it has no open tabs, no previous Live View use, no pin/handoff/grant, no active operation, and no Chromium profile lock. Even `about:blank` counts as an open tab. Unavailable inspection is never permission to close a session. The operator can still explicitly end any exact session using its red ×.
 
 The viewer is an internal control interface for the same trusted operators as MCP. Raw VNC binds only to container loopback; the noVNC listener carries the HTTP and WebSocket connections. The close API requires an explicit same-origin confirmation. Existing reverse-proxy authentication must cover the whole live-view listener when routing it beyond the trusted network.
 
@@ -118,5 +133,5 @@ python3 -m compileall -q src tests
 python3 -m pytest
 ```
 
-Run the full source checks, image builds, browser/desktop checks and restart checks on GitHub-hosted Actions runners. The manual workflow in `.github/workflows/container-image.yml` supports `source_only=true` for regression and real-browser UI checks without building an image. The normal build tests both native architectures with live view off and on, including streamed browser pixels, dropdown closure of another session, reconnect/pin reuse, stale links and display cleanup. `publish_image=false` still builds and tests an image, but does not publish it. Local image adoption remains a separate Smart1 operation.
+Run the full source checks, image builds, browser/desktop checks and restart checks on GitHub-hosted Actions runners. The manual workflow in `.github/workflows/container-image.yml` supports `source_only=true` without image builds. Normal builds test both native architectures, both engine routes, real noVNC pixels, twenty successive calls, independent clients, read-only attach, UI approval/revocation, a real three-minute user wait and memory persistence after container restart. Acceptance uses a keyless latest engine; licensed provider-wide capacity is deployment-specific. `publish_image=false` still builds and tests an image, but does not publish it. Local image adoption remains a separate Smart1 operation.
 

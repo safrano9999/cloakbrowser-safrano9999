@@ -13,7 +13,7 @@ class MCPError(RuntimeError):
     pass
 
 
-def rpc(endpoint: str, headers: dict[str, str], request_id: int | None, method: str, params: dict) -> dict:
+def rpc(endpoint: str, headers: dict[str, str], request_id: int | None, method: str, params: dict, *, timeout: float = 30) -> dict:
     body = {"jsonrpc": "2.0", "method": method, "params": params}
     if request_id is not None:
         body["id"] = request_id
@@ -23,7 +23,7 @@ def rpc(endpoint: str, headers: dict[str, str], request_id: int | None, method: 
         headers={**headers, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         if response.headers.get("mcp-session-id"):
             headers["Mcp-Session-Id"] = response.headers["mcp-session-id"]
         if request_id is None and response.status in (202, 204):
@@ -73,6 +73,8 @@ def main() -> int:
         "cloakbrowser_guide",
         "cloakbrowser_release",
         "cloakbrowser_select_session",
+        "cloakbrowser_sessions", "cloakbrowser_attach", "cloakbrowser_pin",
+        "cloakbrowser_wait_for_user", "cloakbrowser_memory_health",
         "AGI_add_note",
         "AGI_read_notes",
         "AGI_search_notes",
@@ -87,6 +89,10 @@ def main() -> int:
         raise MCPError("an upstream browser tool is missing the engine selector")
     if any("browser_session_id" not in tool.get("inputSchema", {}).get("properties", {}) for tool in browser_tools):
         raise MCPError("an upstream browser tool is missing the reusable session selector")
+    if any("session_id" not in tool.get("inputSchema", {}).get("properties", {}) for tool in browser_tools):
+        raise MCPError("an upstream browser tool is missing session_id")
+    if "browser_run_code_unsafe" in names:
+        raise MCPError("unsafe code must be hidden by default")
     # Exercise the real socket child in the runner's disposable container.
     for request_id, method in ((3, "AGI_read_notes"), (4, "AGI_search_notes")):
         arguments = {"limit": 1} if method == "AGI_read_notes" else {"query": "smoke", "limit": 1}

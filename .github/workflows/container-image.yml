@@ -180,6 +180,11 @@ jobs:
           MCP_ENDPOINT: http://127.0.0.1:13000/mcp
           NOVNC_ENDPOINT: http://127.0.0.1:16080
         run: python scripts/novnc_smoke.py
+      - name: Verify both engines, protected attach, three-minute user wait and restart persistence
+        env:
+          MCP_ENDPOINT: http://127.0.0.1:13000/mcp
+          NOVNC_ENDPOINT: http://127.0.0.1:16080
+        run: python scripts/session_acceptance.py
       - name: Save live-view screenshots
         if: always()
         uses: actions/upload-artifact@v4

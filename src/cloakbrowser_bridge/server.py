@@ -11,7 +11,8 @@ from fastmcp.tools.base import Tool, ToolResult
 from starlette.middleware import Middleware as ASGIMiddleware
 from starlette.responses import JSONResponse
 
-from .bridge import BridgeState, current_session_key
+from .bridge import BridgeState, BridgeToolError, current_session_key
+from .security import redact_text
 from .http_lifecycle import InitializeProfiles, SessionDeletion
 from .models import UpstreamToolSpec
 
@@ -43,7 +44,10 @@ class BridgeTool(Tool):
         self._bridge = bridge
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
-        return await self._bridge.call_tool(self.name, arguments)
+        try:
+            return await self._bridge.call_tool(self.name, arguments)
+        except Exception as error:
+            raise BridgeToolError(redact_text(str(error))) from None
 
 
 class BridgeProvider(Provider):

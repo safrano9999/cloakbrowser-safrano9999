@@ -7,7 +7,7 @@ import os
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-SENSITIVE_KEY = re.compile(r"(?:password|passwd|secret|token|cookie|authorization|api[_-]?key|credential|capability)", re.I)
+SENSITIVE_KEY = re.compile(r"(?:password|passwd|secret|token|cookie|authorization|api[_-]?key|license[_-]?key|credential|capability)", re.I)
 UNSAFE_TOOLS = {"browser_run_code_unsafe", "run_code_unsafe", "browser_run_code"}
 REDACTED = "[REDACTED]"
 _audit_logger = logging.getLogger("cloakbrowser.audit")

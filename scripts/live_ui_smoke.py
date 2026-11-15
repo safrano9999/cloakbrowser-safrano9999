@@ -43,7 +43,7 @@ def main():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append((self.path, body))
-            identifier = self.path.split("/")[-2]
+            identifier = self.path.split("/")[3]
             entry = next((e for e in entries if e["id"] == identifier), None)
             if identifier in failures:
                 self.reply('{"error":"Session shutdown did not complete"}', code=500)
@@ -53,6 +53,16 @@ def main():
                 assert body == {"confirm": True}
                 entries.remove(entry)
                 self.reply('{"released":true}')
+            elif "/write/" in self.path:
+                entry = next(e for e in entries if e["id"] == self.path.split("/")[3])
+                entry["write_requests"][0]["status"] = "approved" if body["approved"] else "revoked"
+                if not body["approved"]:
+                    entry["write_requests"] = []
+                self.reply(json.dumps({"approved": body["approved"]}))
+            elif "/wait/" in self.path:
+                entry = next(e for e in entries if e["id"] == self.path.split("/")[3])
+                entry["user_waits"] = []
+                self.reply('{"completed":true}')
             else:
                 entry["pinned"] = body["pin"]
                 self.reply(json.dumps({"pinned": entry["pinned"]}))
@@ -104,6 +114,28 @@ def main():
             row3.locator(".session-select").click()
             expect(page).to_have_url(base + "/view/view-3")
             assert calls[-1] == ("/api/sessions/view-3/pin", {"pin": True})
+            # Operator writes need their own explicit dialog; Done is separate.
+            entries[-1]["write_requests"] = [{"id": "approval-1", "client_id": "agent-A", "status": "pending"}]
+            entries[-1]["user_waits"] = [{"id": "wait-1", "client_id": "agent-A"}]
+            page.evaluate("refresh()")
+            page.locator("#picker-label").click()
+            review = page.locator('[data-request-id="approval-1"]')
+            review.click()
+            expect(page.locator("#access-target")).to_contain_text("agent-A")
+            page.locator("#cancel-write").click()
+            assert not any('/write/' in path for path, _ in calls)
+            page.locator("#picker-label").click()
+            review.click()
+            page.locator("#approve-write").click()
+            expect(page.locator("#access-confirm")).not_to_be_visible()
+            assert calls[-1] == ("/api/sessions/view-3/write/approval-1", {"confirm": True, "approved": True})
+            page.locator("#picker-label").click()
+            expect(review).to_have_text("Revoke writes")
+            page.locator('[data-wait-id="wait-1"]').click()
+            expect(page.locator('[data-wait-id="wait-1"]')).to_have_count(0)
+            review.click()
+            expect(review).to_have_count(0)
+            page.keyboard.press("Escape")
             # Failed termination keeps the exact target and viewer available.
             failures.add("view-1")
             page.locator("#picker-label").click()
