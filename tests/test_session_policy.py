@@ -25,6 +25,22 @@ def test_twenty_initializations_do_not_create_browser_sessions(stub, monkeypatch
     asyncio.run(run())
 
 
+def test_reaping_an_empty_owned_state_does_not_detach_its_client_from_another_browser(stub, monkeypatch):
+    async def run():
+        bridge = seeded_bridge()
+        await bridge.call_tool("browser_navigate", {})
+        await bridge._session("agent-B")
+        bridge.sessions["agent-B"].last_used = time.monotonic() - 2000
+        await bridge.control.attach("agent-B", "direct", "latest", pin=True)
+        assert await bridge.release_session("agent-B", idle_before=time.monotonic() - 900)
+        monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "agent-B")
+        result = await bridge.call_tool("browser_snapshot", {})
+        assert result.meta["cloakbrowser"]["session_id"] == "direct"
+        assert bridge.control.access[("agent-B", id(bridge.sessions["direct"].runtimes["latest"]))].pinned
+        await bridge.close()
+    asyncio.run(run())
+
+
 def test_read_only_attach_needs_operator_grant_and_alias_cannot_bypass(stub, monkeypatch):
     async def run():
         bridge = seeded_bridge()

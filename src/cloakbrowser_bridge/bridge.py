@@ -648,8 +648,6 @@ class BridgeState:
                 await self._release_engine_locked(state, engine)
             async with self._sessions_lock:
                 self.sessions.pop(session_key, None)
-                for binding in [key for key in self.session_bindings if key[0] == session_key]:
-                    self.session_bindings.pop(binding, None)
         return True
 
     async def release_named_session(
