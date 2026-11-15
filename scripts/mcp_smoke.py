@@ -90,6 +90,14 @@ def main() -> int:
         result = rpc(endpoint, headers, request_id, "tools/call", {"name": method, "arguments": arguments})
         if "error" in result or result.get("result", {}).get("isError"):
             raise MCPError(f"memory socket smoke failed: {result}")
+    for request_id, method, arguments in (
+        (5, "browser_navigate", {"engine": "146", "url": "data:text/html,<h1>CloakBrowser smoke</h1>"}),
+        (6, "browser_snapshot", {"engine": "146"}),
+        (7, "browser_close", {"engine": "146"}),
+    ):
+        result = rpc(endpoint, headers, request_id, "tools/call", {"name": method, "arguments": arguments})
+        if "error" in result or result.get("result", {}).get("isError"):
+            raise MCPError(f"legacy browser smoke failed: {result}")
     if "Mcp-Session-Id" in headers:
         request = urllib.request.Request(endpoint, headers=headers, method="DELETE")
         with urllib.request.urlopen(request, timeout=10):
