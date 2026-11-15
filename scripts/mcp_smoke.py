@@ -63,7 +63,17 @@ def main() -> int:
     names = [tool.get("name") for tool in tools]
     if len(names) != len(set(names)):
         raise MCPError("tools/list contains duplicate names")
-    for required in ("browser_navigate", "browser_snapshot", "cloakbrowser_engines", "cloakbrowser_guide", "cloakbrowser_release"):
+    for required in (
+        "browser_navigate",
+        "browser_snapshot",
+        "cloakbrowser_engines",
+        "cloakbrowser_guide",
+        "cloakbrowser_release",
+        "AGI_add_note",
+        "AGI_read_notes",
+        "AGI_search_notes",
+        "AGI_delete_note",
+    ):
         if required not in names:
             raise MCPError(f"missing merged tool: {required}")
     browser_tools = [tool for tool in tools if str(tool.get("name", "")).startswith("browser_")]
