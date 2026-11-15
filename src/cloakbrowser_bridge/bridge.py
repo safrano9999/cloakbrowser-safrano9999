@@ -270,13 +270,15 @@ class BridgeState:
                 state.last_used = time.monotonic()
                 return existing
             profile = self._profile_for(state, engine, fallback=fallback)
-            profile = profile.expanduser()
+            profile = profile.expanduser().resolve()
             async with self._sessions_lock:
                 owner = self.profile_owners.get(profile)
                 if owner is not None and owner != state.key:
-                    raise BridgeToolError(
-                        f"Profile {profile} is already assigned to another known MCP session. "
-                        "Leave it untouched or choose a separate profile."
+                    raise EngineStartError(
+                        engine,
+                        f"Profile {profile} is already assigned to another known MCP session; "
+                        "leave it untouched or choose a separate profile.",
+                        capacity=True,
                     )
                 self.profile_owners[profile] = state.key
             runtime = EngineRuntime(self.definitions[engine], profile)
