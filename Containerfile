@@ -22,7 +22,7 @@ WORKDIR /opt/cloakbrowser-bridge
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates python3 python3-pip tar novnc x11vnc xvfb xauth openbox \
+      ca-certificates python3 python3-pip tar novnc x11vnc xvfb xauth x11-utils openbox \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=legacy /legacy.tar.gz /tmp/cloakbrowser-legacy.tar.gz

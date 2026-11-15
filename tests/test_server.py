@@ -36,6 +36,7 @@ def test_server_exposes_one_merged_tool_with_engine_selector():
             "cloakbrowser_engines",
             "cloakbrowser_guide",
             "cloakbrowser_release",
+            "cloakbrowser_select_session",
             "AGI_add_note",
             "AGI_read_notes",
             "AGI_search_notes",

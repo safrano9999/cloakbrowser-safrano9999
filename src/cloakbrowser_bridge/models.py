@@ -94,9 +94,20 @@ def add_engine_parameter(schema: dict[str, Any]) -> dict[str, Any]:
             "Upstream tool already defines an incompatible 'engine' parameter"
         )
     properties["engine"] = expected
+    selector = {
+        "type": "string", "minLength": 1,
+        "description": (
+            "Reuse an existing browser session_id from cloakbrowser_engines, even after "
+            "MCP reconnects. Omit to use this connection's browser or the operator-pinned "
+            "session for the engine. Unknown or closed targets fail without opening a browser."
+        ),
+    }
+    if "browser_session_id" in properties and properties["browser_session_id"] != selector:
+        raise SchemaConflictError("Upstream tool defines an incompatible 'browser_session_id' parameter")
+    properties["browser_session_id"] = selector
     required = result.get("required")
     if isinstance(required, list):
-        result["required"] = [item for item in required if item != "engine"]
+        result["required"] = [item for item in required if item not in {"engine", "browser_session_id"}]
         if not result["required"]:
             result.pop("required", None)
     return result

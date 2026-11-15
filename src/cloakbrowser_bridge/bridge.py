@@ -139,6 +139,10 @@ class BridgeState:
         }
         self.sessions: dict[str, SessionState] = {}
         self.profile_owners: dict[Path, tuple[str, EngineName]] = {}
+        # Explicit operator choices only; retain the runtime identity, not just
+        # a recyclable session/engine pair. Existing connections keep ownership.
+        self.pinned_sessions: dict[EngineName, tuple[str, EngineRuntime]] = {}
+        self.session_bindings: dict[tuple[str, EngineName], tuple[str, EngineRuntime]] = {}
         self._sessions_lock = asyncio.Lock()
         self._catalog_lock = asyncio.Lock()
         self._catalog: dict[str, UpstreamToolSpec] = {}
@@ -353,15 +357,71 @@ class BridgeState:
             raise BridgeToolError(
                 f"Unknown engine {requested!r}; use 'latest' or '146'."
             )
+        target = args.pop("browser_session_id", None)
+        if target is not None and (not isinstance(target, str) or not target.strip()):
+            raise BridgeToolError("browser_session_id must name an existing browser session")
         key = current_session_key()
-        state = await self._session(key)
+        state = self.sessions.get(target if target is not None else key)
+        expected_runtime = None
+        if target is not None:
+            if state is None or state.closed:
+                raise BridgeToolError("Browser session is no longer active; inspect cloakbrowser_engines")
+            requested = requested or state.selected_engine or self.config.default_engine
+            expected_runtime = state.runtimes.get(requested)
+            if expected_runtime is None:
+                raise BridgeToolError("This browser session has no runtime for the requested engine")
+        else:
+            state = await self._session(key)
+            engine = requested or (state.selected_engine if state else None) or self.config.default_engine
+            binding = self.session_bindings.get((key, engine))
+            pin = binding or self.pinned_sessions.get(engine)
+            # A custom profile assignment and an existing browser take precedence
+            # over the shared default. Never silently switch an active connection.
+            profile = (state.profile_hint if state else None) or requested_profile(current_request_meta())
+            if pin is not None and not profile and engine not in state.runtimes:
+                self.session_bindings[(key, engine)] = pin
+                state.selected_engine = engine
+                state = self.sessions.get(pin[0])
+                expected_runtime = pin[1]
+                requested = engine
+                if state is None:
+                    raise BridgeToolError("Pinned browser is no longer available; select a session again")
         async with state.lock:
             if state.closed:
                 raise BridgeToolError("This MCP session has been released")
+            if expected_runtime is not None and (
+                state.runtimes.get(requested) is not expected_runtime
+                or getattr(expected_runtime, "_closed", False)
+            ):
+                raise BridgeToolError("Selected browser was closed; select a session again")
             try:
-                return await self._call_locked(state, name, args, requested)
+                result = await self._call_locked(state, name, args, requested)
+                info = (result.meta or {}).get("cloakbrowser", {})
+                result.meta = {**(result.meta or {}), "cloakbrowser": {
+                    **info, "browser_session_id": state.key,
+                    "actual_engine": info.get("actual_engine", state.selected_engine or requested),
+                }}
+                return result
             finally:
                 state.last_used = time.monotonic()
+
+    async def select_session(self, session_id: str, engine: EngineName, *, pin: bool = True,
+                             expected_runtime: EngineRuntime | None = None) -> dict[str, Any]:
+        state = self.sessions.get(session_id)
+        if state is None:
+            raise BridgeToolError("Browser session is no longer active")
+        async with state.lock:
+            runtime = state.runtimes.get(engine)
+            if state.closed or runtime is None or getattr(runtime, "_closed", False) or (
+                expected_runtime is not None and runtime is not expected_runtime
+            ):
+                raise BridgeToolError("Browser session is no longer active")
+            if pin:
+                self.pinned_sessions[engine] = (session_id, runtime)
+            elif self.pinned_sessions.get(engine) == (session_id, runtime):
+                self.pinned_sessions.pop(engine, None)
+            return {"session_id": session_id, "engine": engine, "pinned": pin,
+                    "scope": "Default for new MCP connections using this engine; existing browsers are unchanged"}
 
     def _notice(self, result: ToolResult, error: EngineStartError, actual_engine: str, *, dispatched: bool) -> ToolResult:
         message = self._blocked_message(error)
@@ -401,6 +461,9 @@ class BridgeState:
         # The only retry boundary is ABOVE dispatch. All exceptions/results below
         # describe a potentially executed action and may never be replayed.
         try:
+            desktop = getattr(runtime, "live_view", None)
+            if desktop:
+                desktop.last_used_at = time.time()
             result = _tool_result(await runtime.call(name, args))
         except Exception as exc:
             if startup_block is not None:
@@ -453,6 +516,8 @@ class BridgeState:
         if runtime is None:
             return False
         await runtime.close()
+        if self.pinned_sessions.get(engine) == (state.key, runtime):
+            self.pinned_sessions.pop(engine, None)
         if getattr(runtime, "live_view", None) is not None:
             await self.live_view.discard(runtime.live_view)
         state.runtimes.pop(engine, None)
@@ -499,11 +564,19 @@ class BridgeState:
         async with state.lock:
             if idle_before is not None and state.last_used >= idle_before:
                 return False
+            if idle_before is not None and any(
+                self.pinned_sessions.get(engine) == (state.key, runtime)
+                or getattr(getattr(runtime, "live_view", None), "viewers", 0)
+                for engine, runtime in state.runtimes.items()
+            ):
+                return False
             state.closed = True
             for engine in list(state.runtimes):
                 await self._release_engine_locked(state, engine)
             async with self._sessions_lock:
                 self.sessions.pop(session_key, None)
+                for binding in [key for key in self.session_bindings if key[0] == session_key]:
+                    self.session_bindings.pop(binding, None)
         return True
 
     async def release_named_session(
@@ -535,6 +608,8 @@ class BridgeState:
                     "session_id": state.key,
                     "selected_engine": state.selected_engine,
                     "engines": sorted(state.runtimes),
+                    "pinned_engines": [engine for engine, runtime in state.runtimes.items()
+                                       if self.pinned_sessions.get(engine) == (state.key, runtime)],
                 }
                 for state in self.sessions.values()
             ]
@@ -552,6 +627,7 @@ class BridgeState:
             },
             "current_session": current,
             "known_sessions": sessions,
+            "pinned_sessions": {engine: target[0] for engine, target in self.pinned_sessions.items()},
             "default_engine": self.config.default_engine,
             "auto_fallback": self.config.auto_fallback,
             "ownership_scope": "bridge-local; provider-wide seat state may be unknown",
@@ -577,8 +653,18 @@ class BridgeState:
             "profile. Approval releases only a bridge-owned target; it does not forcibly "
             "clear an unknown provider-side seat. Automatic fallback is configurable and "
             "never replays a side-effecting call after an uncertain upstream result.\n\n"
+            "Reuse an existing browser with browser_session_id from cloakbrowser_engines; "
+            "the id survives MCP reconnects. cloakbrowser_select_session pins or unpins an "
+            "existing session as the shared default for NEW connections using that engine. "
+            "A pin also prevents idle cleanup. Explicit browser_session_id takes precedence; "
+            "existing connections keep their own browser. Selecting a live-view dropdown entry "
+            "only changes the view; use its Pin for MCP control to change the shared default. "
+            "Unknown targets fail without opening a replacement. Do not create new sessions "
+            "for each call. Read _meta.cloakbrowser.browser_session_id to retain the actual target.\n\n"
             "Use browser_close to release a browser runtime cleanly. HTTP session deletion "
-            "and process shutdown also close runtimes owned by this bridge. A stale provider "
+            "normally leaves browsers open (unless CLOAK_RELEASE_ON_MCP_DELETE=true). "
+            "Unpinned sessions without viewers can expire after CLOAK_SESSION_IDLE_SECONDS; "
+            "0 disables idle cleanup. Process shutdown closes all runtimes. A stale provider "
             "seat can expire on the provider's schedule; any timing is only an estimate, "
             "not an unlocking guarantee.\n\n"
             "The same /mcp endpoint also exposes AGI_add_note, AGI_read_notes, "

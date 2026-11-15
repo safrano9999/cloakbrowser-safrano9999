@@ -256,6 +256,20 @@ def test_http_delete_detaches_runtime_by_default(stub, tmp_path):
             runtime = bridge.sessions[key].runtimes["latest"]
             assert (await http_request(app, "DELETE", headers=h))[0] == 200
             assert not runtime.closed and key in bridge.sessions and bridge.profile_owners
+            # A genuinely new transport can explicitly resume the retained browser.
+            status, reconnect, _ = await http_request(app, "POST", {
+                "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "reconnect", "version": "1"},
+                },
+            })
+            assert status == 200 and reconnect[b"mcp-session-id"].decode() != key
+            new_headers = {"mcp-session-id": reconnect[b"mcp-session-id"].decode(), "mcp-protocol-version": "2025-11-25"}
+            status, _, body = await http_request(app, "POST", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": "browser_navigate", "arguments": {"browser_session_id": key},
+            }}, new_headers)
+            assert status == 200 and str(runtime.profile) in body
+            assert sum(len(s.runtimes) for s in bridge.sessions.values()) == 1
+            assert stub.calls[-1][2] == runtime.profile
 
     asyncio.run(run())
 

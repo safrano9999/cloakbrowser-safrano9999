@@ -57,6 +57,7 @@ class BridgeProvider(Provider):
             "cloakbrowser_engines",
             "cloakbrowser_guide",
             "cloakbrowser_release",
+            "cloakbrowser_select_session",
             "AGI_add_note",
             "AGI_read_notes",
             "AGI_search_notes",
@@ -79,7 +80,11 @@ def _server_instructions() -> str:
     return (
         "One container exposes one merged MCP tools/list at /mcp. Upstream browser tools "
         "appear once and route internally to latest or 146 through an optional engine "
-        "argument. Keep browser state in the selected session and profile. If latest is "
+        "argument. Reuse browser_session_id from cloakbrowser_engines or from result "
+        "_meta.cloakbrowser after reconnects. cloakbrowser_select_session can explicitly "
+        "pin an existing browser as the shared default for new connections of its engine. "
+        "MCP disconnects normally leave browser tabs open. Keep browser state in the "
+        "selected session and profile. If latest is "
         "occupied, ask whether the identified blocking session should be released, then "
         "continue independent work immediately on 146 in a separate profile while that "
         "answer is pending. Do not kill an unknown session, remove an active profile lock, "
@@ -128,6 +133,19 @@ def create_server(bridge: BridgeState | None = None) -> FastMCP:
         """Explain engine routing, profile boundaries, release approval and fallback."""
 
         return await bridge.guide()
+
+    @server.tool
+    async def cloakbrowser_select_session(
+        session_id: str, engine: Literal["latest", "146"], pin: bool = True,
+    ) -> dict[str, Any]:
+        """Pin/unpin an existing browser for new MCP connections of this engine.
+
+        This changes the shared operator default, prevents idle cleanup while
+        pinned, and does not open a browser. For one call only, pass
+        browser_session_id on that browser tool instead. Existing connections
+        retain their current browser. Inspect cloakbrowser_engines first.
+        """
+        return await bridge.select_session(session_id, engine, pin=pin)
 
     @server.tool
     async def cloakbrowser_release(

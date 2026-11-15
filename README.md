@@ -14,9 +14,9 @@ flowchart LR
   M --> DB[/data/claude-memory/memory.sqlite3]
 ```
 
-The bridge adds an optional `engine` value (`latest` or `146`) to every upstream tool. The argument is removed before forwarding. If it is omitted, the current MCP session engine is reused, then `CLOAK_DEFAULT_ENGINE` is used for a new session. Child processes and profiles are created lazily per frontend MCP session; they are not globally shared between users.
+The bridge adds optional `engine` (`latest` or `146`) and `browser_session_id` arguments to every upstream tool and removes them before forwarding. `browser_session_id` resumes an existing browser across MCP reconnects; obtain it from `cloakbrowser_engines` or `_meta.cloakbrowser.browser_session_id` in a tool result. Unknown or closed targets fail without creating a replacement. Without a selector, the connection keeps its own browser, or uses an explicitly pinned session for its engine, or lazily creates a separate runtime and profile. An initialize profile assignment takes precedence over a shared pin.
 
-The tools `cloakbrowser_engines`, `cloakbrowser_guide`, and `cloakbrowser_release` expose local status, the operating rule, and a targeted release operation. The bridge keeps upstream `cloakbrowser_binary_info` and `cloakbrowser_bridge_info` in the merged catalog.
+The tools `cloakbrowser_engines`, `cloakbrowser_guide`, `cloakbrowser_select_session`, and `cloakbrowser_release` expose local status, the operating rule, pinning, and targeted release. `cloakbrowser_select_session(session_id, engine, pin=true)` sets the shared default for new MCP connections using that engine. Existing connections retain their browser even if the pin changes. `pin=false` removes that default. For one call only, pass `browser_session_id` on the browser tool instead. Pins prevent idle cleanup but cannot survive a service restart or explicit close. The bridge keeps upstream `cloakbrowser_binary_info` and `cloakbrowser_bridge_info` in the merged catalog.
 
 The same public `/mcp` endpoint also contains the four tools from the private [`claude-memory-mcp`](https://github.com/safrano9999/claude-memory-mcp) repository: `AGI_add_note`, `AGI_read_notes`, `AGI_search_notes`, and `AGI_delete_note`. In the image, the small socket adapter is vendored into the package so the GitHub Actions build does not need a second checkout or a public dependency. The bridge starts it lazily as an internal child process and talks to it through `/data/claude-memory/memory.sock`; there is no second network listener. The SQLite file remains inspectable and user-owned under `/data/claude-memory/memory.sqlite3`.
 
@@ -64,7 +64,7 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 | `CLOAK_LEGACY_COMMAND` | current bridge CLI | Legacy child command override |
 | `CLOAK_LATEST_PROFILE_ROOT` | `/data/profiles/latest` | Generated latest profiles |
 | `CLOAK_LEGACY_PROFILE_ROOT` | `/data/profiles/146` | Generated legacy profiles |
-| `CLOAK_SESSION_IDLE_SECONDS` | `3600` | Local idle cleanup; `0` disables it |
+| `CLOAK_SESSION_IDLE_SECONDS` | `3600` | Idle cleanup of unpinned sessions without live viewers; `0` disables it |
 | `CLOAK_RELEASE_ON_MCP_DELETE` | `false` | Close browser runtimes when the MCP transport sends `DELETE` |
 | `CLOAK_NOVNC_ENABLED` | `false` | Optional live-view overview and one display per session/engine |
 | `CLOAK_NOVNC_HOST` | `0.0.0.0` | Bind inside the container network |
@@ -91,7 +91,11 @@ Set `CLOAK_NOVNC_ENABLED=true` in the runtime environment. With the default `fal
 
 Open `http://cloakbrowser-mcp:6080/` from the same Podman network (or use the configured container name). The overview lists each active session and engine separately: **⭐ latest** and **146**. Each has its own Xvfb display and browser window. Multiple 146 sessions can be watched in separate tabs, alongside a latest session when the license allows it. noVNC provides the viewer; this bridge provides the session selection and close controls. This does not change upstream license/session limits.
 
-Each entry and live-view page has a red **×**. Confirming closes only that exact runtime generation, including its browser process and display. Its profile remains reserved until shutdown finishes. The close continues if the requesting browser tab disconnects. Old view URLs cannot close a replacement session. Closing only the viewing tab disconnects the viewer and leaves the MCP browser running. A later MCP browser request can create a new runtime with a new live-view identifier.
+The **Sessions** dropdown sits to the left of the current view's red **×**. Every entry shows its engine, session ID, creation time, last MCP use (absolute and relative), browser window title/status, viewer count and pin status. Times are shown in the viewer's local timezone. Refreshing the overview does not count as MCP use and never opens a browser. A reachable desktop with no Chromium window is labelled **No browser window**, rather than counted as an open browser. X11 screen blanking is disabled for new displays.
+
+Each dropdown entry has its own small red **×** on the right. Confirming closes only that exact runtime generation, including its browser process and display. Closing another entry leaves the currently viewed session and iframe connected. Its profile remains reserved until shutdown finishes. The close continues if the requesting browser tab disconnects. Old view URLs cannot close or pin a replacement session. Closing only the viewing tab disconnects the viewer and leaves the MCP browser running. A later unbound MCP browser request can create a new runtime with a new live-view identifier; a connection bound to a closed pin receives an error instead of silently switching browsers.
+
+Selecting a dropdown entry changes only the live view. Its separate **Pin for MCP** button explicitly changes the shared default for new MCP connections of that engine and protects the session from idle cleanup. A connected live viewer also prevents idle cleanup while it remains connected. Pins do not merge engines or bypass license limits. Browser tools can still explicitly close windows and tabs; a pin is not protection against an explicit close operation.
 
 The viewer is an internal control interface for the same trusted operators as MCP. Raw VNC binds only to container loopback; the noVNC listener carries the HTTP and WebSocket connections. The close API requires an explicit same-origin confirmation. Existing reverse-proxy authentication must cover the whole live-view listener when routing it beyond the trusted network.
 
@@ -114,5 +118,5 @@ python3 -m compileall -q src tests
 python3 -m pytest
 ```
 
-Run the full source checks, image builds, browser/desktop checks and restart checks on GitHub-hosted Actions runners. The manual workflow in `.github/workflows/container-image.yml` tests both native architectures with live view off and on, including streamed browser pixels, parallel sessions, exact termination, stale links and display cleanup. Its `publish_image=false` mode validates without publishing an image. Local image adoption remains a separate Smart1 operation.
+Run the full source checks, image builds, browser/desktop checks and restart checks on GitHub-hosted Actions runners. The manual workflow in `.github/workflows/container-image.yml` supports `source_only=true` for regression and real-browser UI checks without building an image. The normal build tests both native architectures with live view off and on, including streamed browser pixels, dropdown closure of another session, reconnect/pin reuse, stale links and display cleanup. `publish_image=false` still builds and tests an image, but does not publish it. Local image adoption remains a separate Smart1 operation.
 

@@ -21,6 +21,8 @@ def test_merge_keeps_one_name_and_optional_engine():
         "146",
     ]
     assert "engine" not in merged["browser_navigate"].input_schema.get("required", [])
+    assert "browser_session_id" in merged["browser_navigate"].input_schema["properties"]
+    assert "browser_session_id" not in merged["browser_navigate"].input_schema.get("required", [])
 
 
 def test_merge_allows_engine_only_tool_from_one_backend():

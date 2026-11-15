@@ -72,6 +72,7 @@ def main() -> int:
         "cloakbrowser_engines",
         "cloakbrowser_guide",
         "cloakbrowser_release",
+        "cloakbrowser_select_session",
         "AGI_add_note",
         "AGI_read_notes",
         "AGI_search_notes",
@@ -84,6 +85,8 @@ def main() -> int:
         raise MCPError("no upstream browser tools were merged")
     if any("engine" not in (tool.get("inputSchema", {}).get("properties", {})) for tool in browser_tools):
         raise MCPError("an upstream browser tool is missing the engine selector")
+    if any("browser_session_id" not in tool.get("inputSchema", {}).get("properties", {}) for tool in browser_tools):
+        raise MCPError("an upstream browser tool is missing the reusable session selector")
     # Exercise the real socket child in the runner's disposable container.
     for request_id, method in ((3, "AGI_read_notes"), (4, "AGI_search_notes")):
         arguments = {"limit": 1} if method == "AGI_read_notes" else {"query": "smoke", "limit": 1}

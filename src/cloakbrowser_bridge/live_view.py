@@ -9,6 +9,8 @@ import re
 import secrets
 import socket
 import tempfile
+import time
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -75,6 +77,12 @@ class Desktop:
     processes: list[asyncio.subprocess.Process] = field(default_factory=list)
     failed: asyncio.Event = field(default_factory=asyncio.Event)
     closed: bool = False
+    created_at: float = field(default_factory=time.time)
+    last_used_at: float | None = None
+    viewers: int = 0
+    _inspection: dict = field(default_factory=dict)
+    _inspected_at: float = 0
+    _inspect_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     directory: tempfile.TemporaryDirectory | None = None
     monitor: asyncio.Task | None = None
     _close_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -92,7 +100,46 @@ class Desktop:
     def summary(self) -> dict:
         return {"id": self.id, "session_id": self.session_id, "engine": self.engine,
                 "label": "⭐ latest" if self.engine == "latest" else "146",
+                "created_at": datetime.fromtimestamp(self.created_at, timezone.utc).isoformat(),
+                "last_used_at": datetime.fromtimestamp(self.last_used_at, timezone.utc).isoformat() if self.last_used_at else None,
+                "viewers": self.viewers,
                 "ready": self.healthy, "url": f"/view/{self.id}"}
+
+    async def inspect_browser(self) -> dict:
+        """Read X11 window properties; never call MCP or launch a browser here."""
+        if not self.healthy:
+            return {"browser_status": "display_unavailable", "title": None}
+        async with self._inspect_lock:
+            if time.monotonic() - self._inspected_at < 2:
+                return self._inspection
+            async def xprop(*args: str) -> str:
+                process = await asyncio.create_subprocess_exec(
+                    "xprop", *args, env={**os.environ, **self.environment},
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+                try:
+                    output, _ = await asyncio.wait_for(process.communicate(), 2)
+                    if process.returncode:
+                        raise OSError("Window inspection failed")
+                    return output.decode(errors="replace")
+                finally:
+                    await stop_process(process)
+            try:
+                windows = re.findall(r"0x[0-9a-fA-F]+", await xprop("-root", "_NET_CLIENT_LIST"))
+                browser_windows = []
+                for window in windows[:32]:
+                    properties = await xprop("-id", window, "WM_CLASS", "_NET_WM_NAME", "WM_STATE")
+                    wm_class = next((line for line in properties.splitlines() if line.startswith("WM_CLASS")), "")
+                    if not any(name in wm_class.lower() for name in ("chromium", "chrome", "cloakbrowser")):
+                        continue
+                    title = re.search(r'_NET_WM_NAME\([^)]*\) = "(.*)"', properties)
+                    browser_windows.append({"title": title.group(1) if title else None,
+                                            "browser_status": "minimized" if "Iconic" in properties else "open"})
+                self._inspection = next((w for w in browser_windows if w["browser_status"] == "open"),
+                                        browser_windows[0] if browser_windows else {"browser_status": "no_window", "title": None})
+            except (OSError, TimeoutError, AssertionError):
+                self._inspection = {"browser_status": "unknown", "title": None}
+            self._inspected_at = time.monotonic()
+            return self._inspection
 
     async def start(self, resolution: str) -> None:
         self.directory = tempfile.TemporaryDirectory(prefix="cloak-display-")
@@ -116,7 +163,7 @@ class Desktop:
             await authorize(":0")
             xvfb = await asyncio.create_subprocess_exec(
                 "Xvfb", "-displayfd", "1", "-screen", "0", f"{resolution}x24",
-                "-nolisten", "tcp", "-auth", str(authority), "-noreset",
+                "-nolisten", "tcp", "-auth", str(authority), "-noreset", "-s", "0",
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             self.processes.append(xvfb)
             number = (await asyncio.wait_for(xvfb.stdout.readline(), 15)).strip()
@@ -269,13 +316,39 @@ class LiveViewManager:
 
         async def sessions(request: Request):
             active = []
-            for desktop in self.desktops.values():
+            for desktop in list(self.desktops.values()):
                 state = self.bridge.sessions.get(desktop.session_id)
                 runtime = state.runtimes.get(desktop.engine) if state else None
                 if getattr(runtime, "live_view", None) is desktop:
-                    active.append(desktop.summary())
+                    inspection = await desktop.inspect_browser()
+                    # Inspection yields; a close may have finished meanwhile.
+                    if state.runtimes.get(desktop.engine) is not runtime or desktop.closed:
+                        continue
+                    active.append({**desktop.summary(), **inspection,
+                                   "pinned": self.bridge.pinned_sessions.get(desktop.engine) == (state.key, runtime)})
             return JSONResponse({"sessions": active},
                                 headers={"Cache-Control": "no-store"})
+
+        async def pin_session(request: Request):
+            if not self.same_origin(request) or request.headers.get("x-cloak-live-view") != "1":
+                return JSONResponse({"error": "Same-origin selection required"}, status_code=403)
+            try:
+                pin = (await request.json()).get("pin")
+            except (ValueError, AttributeError):
+                pin = None
+            if not isinstance(pin, bool):
+                return JSONResponse({"error": "pin must be true or false"}, status_code=400)
+            desktop = self.desktops.get(request.path_params["view_id"])
+            state = self.bridge.sessions.get(desktop.session_id) if desktop else None
+            runtime = state.runtimes.get(desktop.engine) if state else None
+            if desktop is None or runtime is None or getattr(runtime, "live_view", None) is not desktop:
+                return JSONResponse({"error": "Session is no longer active"}, status_code=404)
+            from .bridge import BridgeToolError
+            try:
+                result = await self.bridge.select_session(state.key, desktop.engine, pin=pin, expected_runtime=runtime)
+                return JSONResponse(result)
+            except BridgeToolError as error:
+                return JSONResponse({"error": str(error)}, status_code=404)
 
         async def close_session(request: Request):
             if not self.same_origin(request) or request.headers.get("x-cloak-live-view") != "1":
@@ -300,9 +373,12 @@ class LiveViewManager:
                 return
             writer = None
             tasks = []
+            watching = False
             try:
                 reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", desktop.port), 5)
                 await ws.accept(subprotocol="binary" if "binary" in ws.scope.get("subprotocols", []) else None)
+                desktop.viewers += 1
+                watching = True
 
                 async def from_browser():
                     while True:
@@ -318,6 +394,8 @@ class LiveViewManager:
             except (OSError, TimeoutError, WebSocketDisconnect):
                 pass
             finally:
+                if watching:
+                    desktop.viewers -= 1
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
@@ -325,10 +403,11 @@ class LiveViewManager:
                     writer.close()
                     with contextlib.suppress(OSError):
                         await writer.wait_closed()
-                with contextlib.suppress(RuntimeError, OSError):
+                with contextlib.suppress(RuntimeError, OSError, WebSocketDisconnect):
                     await ws.close()
 
         return Starlette(routes=[Route("/", page), Route("/view/{view_id}", page),
             Route("/api/sessions", sessions), Route("/api/sessions/{view_id}/close", close_session, methods=["POST"]),
+            Route("/api/sessions/{view_id}/pin", pin_session, methods=["POST"]),
             WebSocketRoute("/ws/{view_id}", websocket),
             Mount("/novnc", StaticFiles(directory=self.config.assets, check_dir=False))])

@@ -4,6 +4,11 @@ name: cloakbrowser-safrano9999 image
 on:
   workflow_dispatch:
     inputs:
+      source_only:
+        description: "Run source and UI checks only; do not build or publish an image"
+        required: true
+        default: false
+        type: boolean
       image_tag:
         description: "Version tag YYYY.MM.N; blank uses the GitHub run number"
         required: false
@@ -29,7 +34,37 @@ permissions:
   packages: write
 
 jobs:
+  source-check:
+    if: inputs.source_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Source regression tests
+        run: |
+          python -m pip install . pytest playwright
+          python -m compileall -q src tests scripts
+          python -m pytest
+      - name: Session dropdown interaction checks
+        run: |
+          python -m playwright install --with-deps chromium
+          python scripts/live_ui_smoke.py
+      - name: Save UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: session-dropdown
+          path: artifacts/session-dropdown*.png
+          if-no-files-found: ignore
   prepare:
+    if: ${{ !inputs.source_only }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -125,6 +160,7 @@ jobs:
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+          python scripts/live_ui_smoke.py
       - name: Start the optional noVNC service on the GitHub runner
         run: |
           docker rm --force cloakbrowser-smoke

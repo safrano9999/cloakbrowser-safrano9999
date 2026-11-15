@@ -41,6 +41,12 @@ print(json.dumps(matches))
 
 
 def start_session(color, label):
+    headers = initialize_session(label)
+    navigate(headers, color, label)
+    return headers
+
+
+def initialize_session(label):
     headers = {}
     response = rpc(MCP, headers, 1, "initialize", {
         "protocolVersion": "2025-11-25", "capabilities": {},
@@ -49,7 +55,6 @@ def start_session(color, label):
     assert "error" not in response, response
     headers["MCP-Protocol-Version"] = response["result"]["protocolVersion"]
     rpc(MCP, headers, None, "notifications/initialized", {})
-    navigate(headers, color, label)
     return headers
 
 
@@ -105,6 +110,8 @@ def main():
     assert os.environ.get("GITHUB_ACTIONS") == "true", "Run container verification only on a GitHub runner"
     assert sessions() == [], "Listing the overview must not launch a browser"
     handles = []
+    deleted = set()
+    verified = False
     colors = [(23, 76, 117), (184, 78, 49)]
     try:
         for index, color in enumerate(colors):
@@ -114,6 +121,7 @@ def main():
         by_session = {entry["session_id"]: entry for entry in entries}
         first, second = [by_session[h["Mcp-Session-Id"]] for h in handles]
         assert first["engine"] == second["engine"] == "146"
+        assert all(entry["created_at"] and entry["last_used_at"] for entry in entries)
         assert browser_processes(first["session_id"]) and browser_processes(second["session_id"])
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
@@ -128,10 +136,15 @@ def main():
                 Path("artifacts").mkdir(exist_ok=True)
                 overview.screenshot(path="artifacts/novnc-overview.png")
                 view_a.screenshot(path="artifacts/novnc-session.png")
-                view_a.locator("#view-close").click()
-                expect(view_a.locator("#confirm")).to_be_visible()
-                view_a.locator("#confirm-close").click()
+                # Close A from B's dropdown; B's live iframe must stay connected.
+                view_b.locator("#viewer").evaluate("frame => frame.contentWindow.retained = 'still connected'")
+                view_b.locator("#picker-label").click()
+                view_b.locator(f'[data-view-id="{first["id"]}"] .close').click()
+                expect(view_b.locator("#confirm")).to_be_visible()
+                expect(view_b.locator("#target")).to_contain_text(first["session_id"])
+                view_b.locator("#confirm-close").click()
                 expect(view_a.locator("#notice")).to_contain_text("ended", timeout=30000)
+                assert view_b.locator("#viewer").evaluate("frame => frame.contentWindow.retained") == "still connected"
                 remaining = sessions()
                 assert [entry["id"] for entry in remaining] == [second["id"]]
                 assert not browser_processes(first["session_id"]), "The actual browser process must exit"
@@ -145,6 +158,24 @@ def main():
                 stale_close(first["id"])
                 assert {x["id"] for x in sessions()} == {replacement["id"], second["id"]}
                 window(view_b, second, colors[1])
+                # Pin B, detach its MCP transport and reconnect without opening
+                # a page. The first snapshot must see B's existing document.
+                view_b.locator("#picker-label").click()
+                pin = view_b.locator(f'[data-view-id="{second["id"]}"] .pin')
+                pin.click()
+                expect(pin).to_have_attribute("aria-pressed", "true")
+                with urllib.request.urlopen(urllib.request.Request(MCP, headers=handles[1], method="DELETE"), timeout=30):
+                    pass
+                deleted.add(handles[1]["Mcp-Session-Id"])
+                reconnect = initialize_session("reconnect")
+                handles.append(reconnect)
+                result = rpc(MCP, reconnect, 7, "tools/call", {"name": "browser_snapshot", "arguments": {"engine": "146"}})
+                assert "error" not in result and not result["result"].get("isError"), result
+                assert "Cloak live 1" in json.dumps(result), result
+                assert result["result"]["_meta"]["cloakbrowser"]["browser_session_id"] == second["session_id"], result
+                assert {x["id"] for x in sessions()} == {replacement["id"], second["id"]}
+                assert next(x for x in sessions() if x["id"] == second["id"])["browser_status"] == "open"
+                verified = True
             except BaseException:
                 Path("artifacts").mkdir(exist_ok=True)
                 for name, page in (("overview", overview), ("first", view_a), ("second", view_b)):
@@ -153,15 +184,22 @@ def main():
             finally:
                 browser.close()
     finally:
+        retained = {entry["id"] for entry in sessions()}
         for headers in handles:
+            if headers["Mcp-Session-Id"] in deleted:
+                continue
             request = urllib.request.Request(MCP, headers=headers, method="DELETE")
             with urllib.request.urlopen(request, timeout=30):
                 pass
         # MCP DELETE detaches the transport by default; explicit live-view close
         # remains the authoritative browser shutdown operation.
-        for entry in sessions():
-            close_view(entry["id"])
-    assert sessions() == [], "Closing MCP sessions must remove all live views"
+        try:
+            if verified:
+                assert {entry["id"] for entry in sessions()} == retained, "MCP DELETE must retain every browser"
+        finally:
+            for entry in sessions():
+                close_view(entry["id"])
+    assert sessions() == [], "Explicit close must remove all live views"
     subprocess.run(["docker", "exec", "cloakbrowser-live", "python3", "-c",
         "from pathlib import Path; names={p.read_text().strip() for p in Path('/proc').glob('[0-9]*/comm') if p.exists()}; assert not names.intersection({'Xvfb','openbox','x11vnc'}), names"], check=True)
     print("noVNC verified: two isolated live views, real pixels, exact close, stale close, MCP disconnect persistence and complete display cleanup")

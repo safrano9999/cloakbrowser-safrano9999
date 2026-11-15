@@ -4,91 +4,108 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CloakBrowser · Live</title>
 <style>
-  :root{font:16px system-ui,sans-serif;color:#e8edf7;background:#111722;color-scheme:dark}
-  *{box-sizing:border-box}body{margin:0}header{height:72px;display:flex;align-items:center;gap:20px;padding:16px 28px;border-bottom:1px solid #30394b;background:#171f2e}
-  h1{font-size:19px;margin:0}a{color:#9fc4ff;text-decoration:none}a:hover{text-decoration:underline}
-  main{max-width:1100px;margin:40px auto;padding:0 24px}.muted{color:#aab6cb}#notice{min-height:24px}
-  #sessions{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;margin-top:24px}
-  article{position:relative;border:1px solid #354057;border-radius:12px;background:#1a2435;padding:22px}
-  article a{display:block;padding:12px 0;font-size:18px}code{font-size:12px;overflow-wrap:anywhere}
-  .badge{display:inline-block;border-radius:6px;padding:5px 9px;background:#293d5e;font-weight:650}
-  .close{border:1px solid #ba4e60;border-radius:7px;background:#4d2230;color:#ffbdc5;font:700 23px/1 system-ui;cursor:pointer;width:34px;height:34px}
-  article .close{position:absolute;right:16px;top:16px}.close:hover{background:#792b3d}.close:disabled{opacity:.45;cursor:wait}
-  #view-close{margin-left:auto}iframe{border:0;display:block;width:100%;height:calc(100dvh - 72px)}
-  .error{color:#ffbdc5}[hidden]{display:none!important}dialog{max-width:470px;border:1px solid #58677f;border-radius:12px;padding:25px;background:#1a2435}
-  dialog::backdrop{background:#0009}dialog button{padding:10px 16px;border-radius:7px;border:1px solid #64718b;cursor:pointer;margin:8px 6px 0 0}
-  #confirm-close{background:#9f3449;color:white;border-color:#cc6379}
+  :root{font:15px system-ui,sans-serif;color:#e8edf7;background:#111722;color-scheme:dark}
+  *{box-sizing:border-box}body{margin:0}a{color:#9fc4ff;text-decoration:none}a:hover{text-decoration:underline}
+  header{min-height:72px;display:flex;align-items:center;gap:18px;padding:14px 24px;border-bottom:1px solid #30394b;background:#171f2e;position:relative;z-index:2}
+  h1{font-size:18px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}h2{font-size:20px}
+  button,summary{font:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:wait}
+  button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #b7d2ff;outline-offset:3px}
+  button{border:1px solid #52617a;border-radius:7px;background:#26344b;color:#e8edf7;padding:8px 12px}button:hover{background:#344762}
+  .muted{color:#aab6cb}.error{color:#ffbdc5}[hidden]{display:none!important}
+  #controls{margin-left:auto;display:flex;align-items:center;gap:10px;flex-shrink:0}#picker{position:relative}
+  summary{list-style:none;border:1px solid #52617a;border-radius:8px;padding:9px 12px;background:#26344b}summary::-webkit-details-marker{display:none}summary::after{content:' ▾';color:#9fc4ff}
+  #menu{position:absolute;right:0;top:calc(100% + 12px);width:min(660px,calc(100vw - 32px));max-height:75dvh;overflow:auto;border:1px solid #52617a;border-radius:12px;background:#171f2e;box-shadow:0 18px 60px #0009;padding:14px}
+  #menu p{margin:4px 4px 12px;font-size:13px;line-height:1.5}#choices{display:grid;gap:9px}
+  .session-row{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid #354057;border-radius:9px;background:#1a2435}.session-row.current{border-color:#8bb8fc;background:#22344e}
+  .session-select{flex:1;min-width:0;text-align:left;background:transparent;border:0;padding:4px}.session-select:hover{background:#253852}.session-name{display:block;font-weight:650;margin-bottom:5px}
+  .detail{display:block;font-size:12px;line-height:1.6;color:#b2bed2;overflow-wrap:anywhere}.title{color:#e8edf7}.row-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+  .pin{font-size:12px;padding:7px 9px}.pin[aria-pressed=true]{border-color:#93baf6;color:#bad5ff}
+  .close{border:1px solid #ba4e60;border-radius:7px;background:#4d2230;color:#ffbdc5;font:700 23px/1 system-ui;width:32px;height:32px;padding:0;flex-shrink:0}.close:hover{background:#792b3d}
+  main{max-width:1160px;margin:34px auto;padding:0 24px}#notice{min-height:24px}#sessions{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px;margin-top:24px}
+  article{border:1px solid #354057;border-radius:12px;background:#1a2435;padding:20px}.card-top{display:flex;align-items:center;gap:8px;margin-bottom:12px}.card-top .close{margin-left:auto}.badge{border-radius:6px;padding:5px 9px;background:#293d5e;font-weight:650}article a{display:block;padding:14px 0 0}
+  #view-status{padding:12px 24px;background:#382d1b;color:#ffdfa6}iframe{border:0;display:block;width:100%;height:calc(100dvh - 72px)}#view-status:not([hidden])+iframe{height:calc(100dvh - 128px)}
+  #feedback{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);max-width:90vw;border:1px solid #52617a;background:#1a2435;border-radius:8px;padding:12px 18px;z-index:5}
+  dialog{max-width:480px;border:1px solid #58677f;border-radius:12px;padding:25px;background:#1a2435}dialog::backdrop{background:#0009}dialog button{margin:8px 6px 0 0}#target{overflow-wrap:anywhere}#confirm-close{background:#9f3449;border-color:#cc6379}
+  @media(max-width:650px){header{padding:12px;gap:10px}h1{display:none}#menu{position:fixed;right:12px;top:64px}.session-row{flex-wrap:wrap}.row-actions{margin-left:auto}main{padding:0 16px}#sessions{grid-template-columns:1fr}}
 </style>
-<header><a href="/" aria-label="Session overview">CloakBrowser</a><h1 id="heading">Live Sessions</h1><button id="view-close" class="close" hidden aria-label="End this browser session" title="End browser session">×</button></header>
-<main id="overview"><p class="muted">Choose an active browser session. Each view belongs to exactly one session and engine.</p><p id="notice" role="status" aria-live="polite"></p><section id="sessions" aria-label="Active browser sessions"></section></main>
+<header>
+  <a href="/" aria-label="Session overview">CloakBrowser</a><h1 id="heading">Live Sessions</h1>
+  <div id="controls">
+    <details id="picker"><summary id="picker-label" aria-controls="menu">Sessions</summary>
+      <div id="menu"><p class="muted">Choose a live view. <strong>Pin for MCP</strong> keeps a session open and makes it the default for new MCP connections using its engine. Existing connections keep their browser.</p><div id="choices" aria-label="All browser sessions"></div></div>
+    </details>
+    <button id="view-close" class="close" hidden aria-label="End this browser session" title="End this browser session">×</button>
+  </div>
+</header>
+<main id="overview"><p class="muted">Each session has its own browser profile and display. Choose a session to view it, or use its red × to end it.</p><p id="notice" role="status" aria-live="polite"></p><section id="sessions" aria-label="Browser sessions"></section></main>
+<div id="view-status" role="status" hidden></div>
 <iframe id="viewer" title="Live view of the selected browser session" hidden allow="clipboard-read; clipboard-write"></iframe>
-<dialog id="confirm"><h2>End browser session?</h2><p id="target"></p><p>The browser for this session will be closed. Unsaved input may be lost.</p><button id="confirm-close">End session</button><button id="cancel">Cancel</button></dialog>
+<div id="feedback" role="status" aria-live="polite" hidden></div>
+<dialog id="confirm"><h2>End browser session?</h2><p id="target"></p><p>This closes only the selected session and its display. Unsaved input may be lost. Other sessions stay open.</p><p id="dialog-error" class="error" role="alert"></p><button id="confirm-close">End session</button><button id="cancel">Cancel</button></dialog>
 <script>
-  const $ = id => document.getElementById(id);
-  const selected = location.pathname.startsWith('/view/') ? location.pathname.split('/')[2] : null;
-  let pending = null, busy = false, current = null, loaded = false;
-  function notice(text, error=false) { $('notice').textContent=text; $('notice').className=error?'error':''; }
-  function ask(session) {
-    if(busy) return;
-    pending=session;
-    $('target').textContent=`${session.label} · Session ${session.session_id}`;
-    $('confirm').showModal();
+  const $=id=>document.getElementById(id);
+  const fromPath=()=>location.pathname.startsWith('/view/')?location.pathname.split('/')[2]:null;
+  let selected=fromPath(),entries=[],current=null,pending=null,busy=false,refreshing=false,loadedId=null,feedbackTimer;
+  const rows=new Map();
+  const statusLabels={open:'Browser window open',minimized:'Browser window minimized',no_window:'No browser window',unknown:'Browser status unavailable',display_unavailable:'Display unavailable'};
+  const status=session=>statusLabels[session.browser_status]||'Browser status unavailable';
+  function absolute(value){return value?new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'medium'})+' (local time)':'No MCP call yet';}
+  function relative(value){if(!value)return 'Not used yet';const seconds=Math.max(0,Math.floor((Date.now()-new Date(value))/1000));return seconds<60?'just now':seconds<3600?`${Math.floor(seconds/60)} min ago`:seconds<86400?`${Math.floor(seconds/3600)} hr ago`:`${Math.floor(seconds/86400)} days ago`;}
+  function details(session){return [session.title||status(session),`Created: ${absolute(session.created_at)}`,`Last MCP use: ${relative(session.last_used_at)} · ${absolute(session.last_used_at)}`,`${status(session)} · ${session.viewers||0} live viewer(s)`,`Session: ${session.session_id}`];}
+  function feedback(text,error=false){clearTimeout(feedbackTimer);$('feedback').textContent=text;$('feedback').className=error?'error':'';$('feedback').hidden=false;feedbackTimer=setTimeout(()=>{$('feedback').hidden=true;},7000);}
+  function ask(session){if(busy)return;pending=session;$('dialog-error').textContent='';$('target').textContent=`${session.label} · ${session.title||status(session)} · Session ${session.session_id}`;$('confirm').showModal();}
+  function choose(session){selected=session.id;history.pushState(null,'',session.url);$('picker').open=false;render();$('picker-label').focus();}
+  async function post(session,action,body){const response=await fetch(`/api/sessions/${encodeURIComponent(session.id)}/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-Cloak-Live-View':'1'},body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw new Error(result.error||(response.status===404?'This session is no longer active.':'The operation failed.'));return result;}
+  async function pin(session){if(busy)return;busy=true;try{await post(session,'pin',{pin:!session.pinned});feedback(session.pinned?'Session unpinned.':'Pinned for new MCP connections using '+session.label+'.');await refresh();}catch(error){feedback(error.message,true);}finally{busy=false;}}
+  function closeButton(session){const button=document.createElement('button');button.className='close';button.textContent='×';button.title='End this browser session';button.setAttribute('aria-label',`End session ${session.session_id} (${session.label})`);button.onclick=()=>ask(entries.find(item=>item.id===session.id)||session);return button;}
+  function fillDetails(element,session){element.replaceChildren(...details(session).map((text,index)=>{const span=document.createElement('span');span.className='detail'+(index===0?' title':'');span.textContent=text;return span;}));}
+  function renderPicker(){
+    $('picker-label').textContent=`Sessions (${entries.length})`;
+    for(const [id,row] of rows)if(!entries.some(s=>s.id===id)){row.remove();rows.delete(id);}
+    for(const session of entries){
+      let row=rows.get(session.id);
+      if(!row){
+        row=document.createElement('div');row.className='session-row';row.dataset.viewId=session.id;
+        const select=document.createElement('button');select.className='session-select';select.onclick=()=>{const latest=entries.find(s=>s.id===session.id);if(latest)choose(latest);};
+        const name=document.createElement('span');name.className='session-name';const info=document.createElement('span');info.className='session-info';select.append(name,info);
+        const actions=document.createElement('div');actions.className='row-actions';const pinButton=document.createElement('button');pinButton.className='pin';pinButton.onclick=()=>{const latest=entries.find(s=>s.id===session.id);if(latest)pin(latest);};actions.append(pinButton,closeButton(session));row.append(select,actions);rows.set(session.id,row);$('choices').append(row);
+      }
+      row.classList.toggle('current',session.id===selected);row.querySelector('.session-select').setAttribute('aria-current',session.id===selected?'true':'false');
+      row.querySelector('.session-name').textContent=`${session.label} · ${session.session_id.slice(0,12)}${session.id===selected?' · Viewing':''}${session.pinned?' · Pinned for MCP':''}`;
+      fillDetails(row.querySelector('.session-info'),session);const pinButton=row.querySelector('.pin');pinButton.textContent=session.pinned?'Unpin':'Pin for MCP';pinButton.setAttribute('aria-pressed',String(session.pinned));pinButton.title=session.pinned?'Allow idle cleanup; future connections no longer use this default':'Keep open and use for new MCP connections of this engine';
+    }
   }
-  $('cancel').onclick=()=>{$('confirm').close();pending=null;};
-  $('view-close').onclick=()=>{if(current) ask(current);};
+  function clearViewer(){$('viewer').hidden=true;$('viewer').removeAttribute('src');loadedId=null;$('view-status').hidden=true;}
+  function render(){
+    current=entries.find(session=>session.id===selected)||null;renderPicker();$('view-close').hidden=!current;
+    if(current){
+      $('heading').textContent=`${current.label} · ${current.session_id.slice(0,12)}`;$('overview').hidden=true;
+      const messages={no_window:'This desktop has no browser window. Reuse this session with MCP to open a page; the display itself is reachable.',minimized:'The browser window is minimized. Restore it in the desktop to see the page.',unknown:'The display is reachable, but the browser window status could not be checked.',display_unavailable:'This display is unavailable. You can still close this exact session with ×.'};
+      $('view-status').hidden=current.browser_status==='open';$('view-status').textContent=messages[current.browser_status]||'';
+      if(!current.ready){$('viewer').hidden=true;return;}
+      if(loadedId!==current.id){$('viewer').src='/novnc/vnc.html?'+new URLSearchParams({autoconnect:'true',resize:'scale',path:`ws/${current.id}`});loadedId=current.id;}
+      $('viewer').hidden=false;return;
+    }
+    clearViewer();$('overview').hidden=false;$('heading').textContent='Live Sessions';
+    $('notice').textContent=selected?'This browser session has ended. Choose another session.':entries.length?`${entries.length} session${entries.length===1?'':'s'} · ${entries.filter(s=>s.browser_status==='open').length} with an open browser window`:'No browser sessions yet. A session appears when MCP starts an engine.';
+    $('sessions').replaceChildren();
+    for(const session of entries){
+      const card=document.createElement('article'),top=document.createElement('div'),badge=document.createElement('span'),info=document.createElement('div'),link=document.createElement('a');
+      top.className='card-top';badge.className='badge';badge.textContent=session.label+(session.pinned?' · Pinned for MCP':'');top.append(badge,closeButton(session));fillDetails(info,session);link.href=session.url;link.textContent='Open live view →';link.onclick=event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();choose(session);}};card.append(top,info,link);$('sessions').append(card);
+    }
+  }
+  $('view-close').onclick=()=>{if(current)ask(current);};$('cancel').onclick=()=>{$('confirm').close();pending=null;};
+  $('confirm').addEventListener('cancel',event=>{if(busy)event.preventDefault();else pending=null;});
   $('confirm-close').onclick=async()=>{
-    if(!pending || busy) return;
-    const session=pending; busy=true;
-    $('confirm-close').disabled=true; $('cancel').disabled=true;
-    $('confirm-close').textContent='Ending …';
-    try {
-      const response=await fetch(`/api/sessions/${encodeURIComponent(session.id)}/close`, {
-        method:'POST',headers:{'Content-Type':'application/json','X-Cloak-Live-View':'1'},body:JSON.stringify({confirm:true})});
-      const result=await response.json();
-      if(!response.ok || result.released!==true) throw new Error(response.status===404?'This view is no longer active.':'The session could not be fully closed.');
-      $('confirm').close(); pending=null;
-      if(selected) { $('viewer').hidden=true; $('viewer').removeAttribute('src'); $('overview').hidden=false; $('view-close').hidden=true; }
-      notice('Browser session closed.');
-      await refresh();
-    } catch(error) { $('target').textContent=error.message; }
-    finally { busy=false; $('confirm-close').disabled=false; $('cancel').disabled=false; $('confirm-close').textContent='End session'; }
+    if(!pending||busy)return;const target=pending;busy=true;$('confirm-close').disabled=true;$('cancel').disabled=true;$('confirm-close').textContent='Ending …';
+    try{const result=await post(target,'close',{confirm:true});if(result.released!==true)throw new Error('The session could not be fully closed.');$('confirm').close();pending=null;entries=entries.filter(s=>s.id!==target.id);render();feedback(`Session ${target.session_id.slice(0,12)} closed.`);await refresh();}
+    catch(error){$('dialog-error').textContent=error.message;}
+    finally{busy=false;$('confirm-close').disabled=false;$('cancel').disabled=false;$('confirm-close').textContent='End session';}
   };
-  $('confirm').addEventListener('cancel', event=>{if(busy) event.preventDefault();});
-  async function refresh() {
-    try {
-      const response=await fetch('/api/sessions',{cache:'no-store'});
-      if(!response.ok) throw new Error('Session overview is currently unavailable.');
-      const {sessions}=await response.json();
-      if(selected) {
-        current=sessions.find(session=>session.id===selected);
-        if(!current) {
-          $('viewer').hidden=true; $('viewer').removeAttribute('src'); $('view-close').hidden=true; $('overview').hidden=false;
-          if(loaded) notice('This browser session has ended.'); else notice('This view is no longer active.');
-          return;
-        }
-        $('heading').textContent=`${current.label} · ${current.session_id.slice(0,12)}`;
-        $('view-close').hidden=false;
-        if(!current.ready) { $('overview').hidden=false; $('viewer').hidden=true; notice('The display is no longer reachable. You can end this session with ×.',true); return; }
-        if(!loaded) {
-          $('viewer').src='/novnc/vnc.html?'+new URLSearchParams({autoconnect:'true',resize:'scale',path:`ws/${selected}`});
-          loaded=true;
-        }
-        $('overview').hidden=true; $('viewer').hidden=false;
-        return;
-      }
-      $('sessions').replaceChildren();
-      if(!sessions.length) notice('No active browser session yet. It will appear here when MCP uses a browser.');
-      else if(!$('notice').textContent.includes('closed')) notice(`${sessions.length} active browser session${sessions.length===1?'':'s'}`);
-      for(const session of sessions) {
-        const card=document.createElement('article');
-        const badge=document.createElement('span');badge.className='badge';badge.textContent=session.label;
-        const close=document.createElement('button');close.className='close';close.textContent='×';close.title='End browser session';close.setAttribute('aria-label',`${session.label}: end session ${session.session_id}`);close.onclick=()=>ask(session);
-        const link=document.createElement('a');link.href=session.url;link.target='_blank';link.rel='noopener';link.textContent=session.ready?'Open live view ↗':'Display unavailable';
-        const label=document.createElement('code');label.textContent=session.session_id;
-        card.append(badge,close,link,label);$('sessions').append(card);
-      }
-    } catch(error) { if(!selected || !loaded) notice(error.message,true); }
-  }
+  document.addEventListener('click',event=>{if(!$('picker').contains(event.target))$('picker').open=false;});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('picker').open){$('picker').open=false;$('picker-label').focus();}});
+  window.addEventListener('popstate',()=>{selected=fromPath();render();});
+  async function refresh(){if(refreshing)return;refreshing=true;try{const response=await fetch('/api/sessions',{cache:'no-store'});if(!response.ok)throw new Error('Session overview is currently unavailable.');entries=(await response.json()).sessions;render();}catch(error){feedback(error.message,true);}finally{refreshing=false;}}
   refresh();setInterval(refresh,4000);
 </script>
 </html>
