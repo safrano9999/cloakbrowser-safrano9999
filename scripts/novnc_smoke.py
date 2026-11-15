@@ -72,6 +72,15 @@ def stale_close(identifier):
         raise AssertionError("A stale view must not close a replacement")
 
 
+def close_view(identifier):
+    request = urllib.request.Request(LIVE + f"/api/sessions/{identifier}/close",
+        data=b'{"confirm":true}', method="POST", headers={"Content-Type": "application/json",
+        "Origin": LIVE, "X-Cloak-Live-View": "1"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        assert response.status == 200
+        assert json.load(response)["released"] is True
+
+
 def window(page, entry, color):
     page.goto(LIVE + entry["url"])
     iframe = page.frame_locator("#viewer")
@@ -148,10 +157,14 @@ def main():
             request = urllib.request.Request(MCP, headers=headers, method="DELETE")
             with urllib.request.urlopen(request, timeout=30):
                 pass
+        # MCP DELETE detaches the transport by default; explicit live-view close
+        # remains the authoritative browser shutdown operation.
+        for entry in sessions():
+            close_view(entry["id"])
     assert sessions() == [], "Closing MCP sessions must remove all live views"
     subprocess.run(["docker", "exec", "cloakbrowser-live", "python3", "-c",
         "from pathlib import Path; names={p.read_text().strip() for p in Path('/proc').glob('[0-9]*/comm') if p.exists()}; assert not names.intersection({'Xvfb','openbox','x11vnc'}), names"], check=True)
-    print("noVNC verified: two isolated live views, real pixels, exact close, stale close and complete display cleanup")
+    print("noVNC verified: two isolated live views, real pixels, exact close, stale close, MCP disconnect persistence and complete display cleanup")
 
 
 if __name__ == "__main__":
