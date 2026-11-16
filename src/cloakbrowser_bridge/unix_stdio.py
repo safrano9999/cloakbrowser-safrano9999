@@ -9,14 +9,14 @@ import argparse
 import os
 
 import anyio
-import httpx
+import httpx2
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.stdio import stdio_server
 
 
 async def relay(path: str) -> None:
-    transport = httpx.AsyncHTTPTransport(uds=path)
-    async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(900, connect=10),
+    transport = httpx2.AsyncHTTPTransport(uds=path)
+    async with httpx2.AsyncClient(transport=transport, timeout=httpx2.Timeout(900, connect=10),
                                 follow_redirects=False, trust_env=False) as http:
         async with streamable_http_client("http://localhost/mcp", http_client=http) as (upstream_read, upstream_write, _):
             async with stdio_server() as (local_read, local_write):

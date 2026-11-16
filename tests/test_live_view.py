@@ -44,7 +44,7 @@ def owned(bridge, tmp_path, session, engine):
     return runtime
 
 
-HEADERS = {"host": "cloak:6080", "origin": "http://cloak:6080", "x-cloak-live-view": "1"}
+HEADERS = {"host": "cloak:8080", "origin": "http://cloak:8080", "x-cloak-live-view": "1"}
 
 
 def test_off_switch_starts_no_listener_or_displays(monkeypatch):
@@ -64,7 +64,7 @@ def test_off_switch_starts_no_listener_or_displays(monkeypatch):
 
 def test_enabled_settings_validate_port_and_resolution(monkeypatch):
     monkeypatch.setenv("CLOAK_NOVNC_ENABLED", "true")
-    monkeypatch.setenv("CLOAK_NOVNC_PORT", "6080")
+    monkeypatch.setenv("CLOAK_NOVNC_PORT", "8080")
     assert LiveViewConfig.from_env().enabled
     monkeypatch.setenv("CLOAK_NOVNC_RESOLUTION", "9999x9999")
     with pytest.raises(ValueError):

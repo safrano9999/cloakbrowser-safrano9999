@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 class LiveViewConfig:
     enabled: bool = False
     host: str = "0.0.0.0"
-    port: int = 6080
+    port: int = 8080
     resolution: str = "1440x900"
     assets: Path = Path("/usr/share/novnc")
 
@@ -45,7 +45,7 @@ class LiveViewConfig:
             raise ValueError("CLOAK_NOVNC_ENABLED must be true or false")
         if enabled in {"false", "0", "no", "off"}:
             return cls()
-        port = int(os.getenv("CLOAK_NOVNC_PORT", "6080"))
+        port = int(os.getenv("CLOAK_NOVNC_PORT", "8080"))
         resolution = os.getenv("CLOAK_NOVNC_RESOLUTION", "1440x900")
         if not 1 <= port <= 65535:
             raise ValueError("CLOAK_NOVNC_PORT must be between 1 and 65535")

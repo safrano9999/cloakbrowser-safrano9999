@@ -80,13 +80,13 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 | `CLOAK_ALLOW_UNSAFE_CODE` | `false` | Explicitly enable unsafe code tools; calls are audited |
 | `CLOAK_NOVNC_ENABLED` | `false` | Optional live-view overview and one display per session/engine |
 | `CLOAK_NOVNC_HOST` | `0.0.0.0` | Bind inside the container network |
-| `CLOAK_NOVNC_PORT` | `6080` | Single HTTP/WebSocket port for all live views |
+| `CLOAK_NOVNC_PORT` | `8080` | Single HTTP/WebSocket port for all live views |
 | `CLOAK_NOVNC_RESOLUTION` | `1440x900` | Virtual display size, up to 4096×2160 |
 | `AGI_MEMORY_SOCKET` | `/data/claude-memory/memory.sock` | Internal Unix socket for the four AGI tools |
 | `AGI_MEMORY_DB` | `/data/claude-memory/memory.sqlite3` | Persistent, inspectable SQLite note store |
 
 MCP uses one application and session manager, reachable over TCP port 8000 and,
-in the image, the private Unix socket. The optional noVNC listener uses port 6080
+in the image, the private Unix socket. The optional noVNC listener uses port 8080
 for all engines and sessions.
 
 `GET /healthz` checks bridge/live-view readiness and supervised memory health. It does not launch a browser. `cloakbrowser_memory_health` actively checks the socket, SQLite integrity, database identity and note count. The supervisor checks every 15 seconds and restarts a dead child. Socket errors never automatically replay a write.
@@ -166,7 +166,7 @@ data URI. Clients do not need to reach the source URL to display it.
 
 The MCP default port changed from 3000 to **8000**. Update any explicit
 `CLOAK_HTTP_PORT`, published container-port mapping and reverse-proxy upstream.
-The noVNC port remains **6080**; the existing ucore HTTPS Live View remains on
+The noVNC listener uses **8080**; the existing ucore HTTPS Live View remains on
 **3010**, and its MCP HTTPS frontend on **3501**.
 
 Set `CLOAK_HTTP_SOCKET=/run/cloakbrowser/mcp.sock` in the Quadlet to make the
@@ -196,7 +196,7 @@ through Smart1 before enabling this client entry.
 
 Set `CLOAK_NOVNC_ENABLED=true` in the runtime environment. With the default `false`, no live-view listener, Xvfb, window manager, or VNC server is started. Opening the overview never creates a browser or consumes a license seat. Displays are created only for the bridge's actual engine runtimes; catalog probes stay headless.
 
-Open `http://cloakbrowser-mcp:6080/` from the same Podman network (or use the configured container name). The overview lists each active session and engine separately: **⭐ latest** and **146**. Each has its own Xvfb display and browser window. Multiple 146 sessions can be watched in separate tabs, alongside a latest session when the license allows it. noVNC provides the viewer; this bridge provides the session selection and close controls. This does not change upstream license/session limits.
+Open `http://cloakbrowser-mcp:8080/` from the same Podman network (or use the configured container name). The overview lists each active session and engine separately: **⭐ latest** and **146**. Each has its own Xvfb display and browser window. Multiple 146 sessions can be watched in separate tabs, alongside a latest session when the license allows it. noVNC provides the viewer; this bridge provides the session selection and close controls. This does not change upstream license/session limits.
 
 The **Sessions** dropdown sits to the left of the current view's red **×**. Every entry shows its engine, session ID, creation time, last MCP use (absolute and relative), browser window title/status, viewer count and pin status. Times are shown in the viewer's local timezone. Refreshing the overview does not count as MCP use and never opens a browser. A reachable desktop with no Chromium window is labelled **No browser window**, rather than counted as an open browser. X11 screen blanking is disabled for new displays.
 
@@ -212,8 +212,8 @@ No host port mapping is needed for Podman-network access. The `config.sh` exampl
 
 ```ini
 CLOAK_NOVNC_ENABLED=true
-CLOAK_NOVNC_PORT=6080
-ADDITIONAL_LINE_1=PublishPort=127.0.0.1:6080:6080
+CLOAK_NOVNC_PORT=8080
+ADDITIONAL_LINE_1=PublishPort=127.0.0.1:8080:8080
 ```
 
 Run the existing `config.sh` generation flow after changing its configuration. This additional line affects the generated Quadlet; for Compose, use the commented `ports` example in `deploy/compose.yml`. Port publishing and the runtime enable switch are independent. Keep the same switch value across runtime configuration files: a later `EnvironmentFile` can override an earlier one.

@@ -19,7 +19,7 @@ CLOAK_ALLOW_UNSAFE_CODE=false
 # true starts the noVNC overview and separate displays for active sessions.
 CLOAK_NOVNC_ENABLED=false
 CLOAK_NOVNC_HOST=0.0.0.0
-CLOAK_NOVNC_PORT=6080
+CLOAK_NOVNC_PORT=8080
 CLOAK_NOVNC_RESOLUTION=1440x900
 AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock
 AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3
@@ -44,6 +44,6 @@ MEDIATRANSCRIPT_DB_PATH=/data/mediatranscript/sqlite/jobs.sqlite3
 # Pull=never and adopt images through the Smart1 workflow.
 ADDITIONAL_LINE=Pull=never
 # No PublishPort is needed for access inside the Podman network.
-# Optional host access: set this to PublishPort=127.0.0.1:6080:6080
+# Optional host access: set this to PublishPort=127.0.0.1:8080:8080
 ADDITIONAL_LINE_1=
 

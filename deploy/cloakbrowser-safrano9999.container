@@ -8,9 +8,9 @@ ContainerName=cloakbrowser-safrano9999
 Image=ghcr.io/safrano9999/cloakbrowser-safrano9999:latest
 Pull=never
 PublishPort=127.0.0.1:8000:8000
-# Enable CLOAK_NOVNC_ENABLED=true in the environment file for internal :6080.
+# Enable CLOAK_NOVNC_ENABLED=true in the environment file for internal :8080.
 # Optional host access (not needed inside the Podman network):
-#PublishPort=127.0.0.1:6080:6080
+#PublishPort=127.0.0.1:8080:8080
 Environment=CLOAK_HTTP_PORT=8000
 Environment=CLOAK_HTTP_SOCKET=/run/cloakbrowser/mcp.sock
 EnvironmentFile=%h/.config/cloakbrowser-safrano9999/env

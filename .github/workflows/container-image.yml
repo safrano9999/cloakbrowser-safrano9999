@@ -162,7 +162,7 @@ jobs:
         run: python scripts/socket_branding_smoke.py
       - name: Verify live view is disabled by default
         run: |
-          docker exec cloakbrowser-smoke python3 -c 'import socket; s=socket.socket(); assert s.connect_ex(("127.0.0.1",6080)) != 0; s.close()'
+          docker exec cloakbrowser-smoke python3 -c 'import socket; s=socket.socket(); assert s.connect_ex(("127.0.0.1",8080)) != 0; s.close()'
           docker exec cloakbrowser-smoke python3 -c 'from pathlib import Path; names={p.read_text().strip() for p in Path("/proc").glob("[0-9]*/comm") if p.exists()}; assert not names.intersection({"Xvfb","openbox","x11vnc"}), names'
       - name: Verify vendored MediaTranscript and native runtime
         run: |
@@ -195,7 +195,7 @@ jobs:
           docker run --pull=never --detach --name cloakbrowser-live \
             --shm-size=512m \
             --publish 127.0.0.1:13000:8000 \
-            --publish 127.0.0.1:16080:6080 \
+            --publish 127.0.0.1:16080:8080 \
             --env CLOAK_NOVNC_ENABLED=true \
             "$IMAGE:$IMAGE_TAG-$ARCH"
           for attempt in $(seq 1 60); do

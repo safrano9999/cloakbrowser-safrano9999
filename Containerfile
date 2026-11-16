@@ -78,7 +78,7 @@ ENV HOME=/home/node \
     CLOAK_RELEASE_ON_MCP_DELETE=false \
     CLOAK_NOVNC_ENABLED=false \
     CLOAK_NOVNC_HOST=0.0.0.0 \
-    CLOAK_NOVNC_PORT=6080 \
+    CLOAK_NOVNC_PORT=8080 \
     CLOAK_NOVNC_RESOLUTION=1440x900 \
     AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock \
     AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3 \
@@ -96,7 +96,7 @@ ENV HOME=/home/node \
     CLOAKBROWSER_AUTO_UPDATE=false
 
 VOLUME ["/data"]
-EXPOSE 8000 6080
+EXPOSE 8000 8080
 
 # Replace the base image's launcher-socket probe: this image owns an HTTP bridge.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
