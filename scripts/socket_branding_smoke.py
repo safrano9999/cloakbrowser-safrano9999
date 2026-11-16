@@ -22,15 +22,15 @@ async def check_socket():
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as client:
             initialized = await client.initialize()
-            assert initialized.serverInfo.name == "cloakbrowser-safrano9999"
-            icons = initialized.serverInfo.icons
-            assert icons and icons[0].mimeType == "image/png"
+            assert initialized.server_info.name == "cloakbrowser-safrano9999"
+            icons = initialized.server_info.icons
+            assert icons and icons[0].mime_type == "image/png"
             assert base64.b64decode(icons[0].src.split(",", 1)[1]) == (ASSETS / "icon.png").read_bytes()
             listed = await client.list_tools()
             names = {tool.name for tool in listed.tools}
             assert {"browser_navigate", "cloakbrowser_sessions", "AGI_read_notes"} <= names
             result = await client.call_tool("cloakbrowser_sessions", {})
-            assert not result.isError
+            assert not result.is_error
 
 
 def main():

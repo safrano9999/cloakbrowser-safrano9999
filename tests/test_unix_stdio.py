@@ -38,11 +38,11 @@ def test_stdio_relay_preserves_metadata_and_tool_calls_across_reconnects(tmp_pat
                         async with stdio_client(params) as (read, write):
                             async with ClientSession(read, write) as client:
                                 initialized = await client.initialize()
-                                assert initialized.serverInfo.name == "unix-relay-test"
-                                assert initialized.serverInfo.icons[0].src == server_icon().src
+                                assert initialized.server_info.name == "unix-relay-test"
+                                assert initialized.server_info.icons[0].src == server_icon().src
                                 assert [tool.name for tool in (await client.list_tools()).tools] == ["echo"]
                                 result = await client.call_tool("echo", {"value": f"hello {index}"})
-                                assert not result.isError
+                                assert not result.is_error
                                 assert result.content[0].text == f"hello {index}"
             finally:
                 server.should_exit = True

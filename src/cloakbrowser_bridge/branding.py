@@ -10,7 +10,7 @@ ASSETS = Path(__file__).with_name("assets")
 
 def server_icon() -> Icon:
     encoded = base64.b64encode((ASSETS / "icon.png").read_bytes()).decode("ascii")
-    return Icon(src="data:image/png;base64," + encoded, mimeType="image/png")
+    return Icon(src="data:image/png;base64," + encoded, mime_type="image/png")
 
 
 async def logo(request):
