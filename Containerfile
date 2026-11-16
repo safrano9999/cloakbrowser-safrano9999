@@ -37,11 +37,15 @@ RUN install -d -m 0755 /opt/cloakbrowser-146 \
 
 COPY --from=uv /uv /usr/local/bin/uv
 COPY vendor/mediatranscript /opt/mediatranscript-source
-RUN UV_PYTHON_INSTALL_DIR=/opt/mediatranscript-python uv python install 3.12 \
- && UV_PYTHON_INSTALL_DIR=/opt/mediatranscript-python uv venv --python 3.12 /opt/mediatranscript-venv \
+RUN export UV_CACHE_DIR=/tmp/mediatranscript-build-cache \
+      UV_PYTHON_INSTALL_DIR=/opt/mediatranscript-python \
+      UV_PYTHON_BIN_DIR=/opt/mediatranscript-python/bin \
+ && uv python install 3.12 \
+ && uv venv --python 3.12 /opt/mediatranscript-venv \
  && uv pip install --no-cache --python /opt/mediatranscript-venv/bin/python /opt/mediatranscript-source \
  && uv cache clean \
- && chmod -R a+rX /opt/mediatranscript-python /opt/mediatranscript-venv /opt/mediatranscript-source
+ && chmod -R a+rX /opt/mediatranscript-python /opt/mediatranscript-venv /opt/mediatranscript-source \
+ && install -d -o node -g node -m 0755 /home/node/.cache /home/node/.cache/ms-playwright
 
 COPY pyproject.toml README.md ./
 COPY scripts/patch_readonly_tabs.py ./patch_readonly_tabs.py
