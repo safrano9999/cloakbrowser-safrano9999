@@ -135,6 +135,12 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ env.IMAGE_TAG }}
+      - name: Release runner build cache before acceptance
+        run: |
+          # The loaded Docker image remains available; only BuildKit's duplicate
+          # build cache is removed on this disposable GitHub-hosted runner.
+          docker buildx prune --all --force
+          docker image inspect "$IMAGE:$IMAGE_TAG-$ARCH" --format '{{.Id}}'
       - name: Start test container on the GitHub runner
         env:
           CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
@@ -175,7 +181,7 @@ jobs:
             --env MEDIATRANSCRIPT_MODEL=tiny \
             "$IMAGE:$IMAGE_TAG-$ARCH"
           python scripts/media_smoke.py
-          docker rm --force cloakbrowser-media
+          docker rm --force --volumes cloakbrowser-media
       - name: Install the live-view verification browser on the GitHub runner
         run: |
           python -m pip install playwright
@@ -183,7 +189,7 @@ jobs:
           python scripts/live_ui_smoke.py
       - name: Start the optional noVNC service on the GitHub runner
         run: |
-          docker rm --force cloakbrowser-smoke
+          docker rm --force --volumes cloakbrowser-smoke
           docker run --pull=never --detach --name cloakbrowser-live \
             --shm-size=512m \
             --publish 127.0.0.1:13000:3000 \
@@ -220,7 +226,7 @@ jobs:
           docker logs cloakbrowser-media || true
       - name: Clean up test container
         if: always()
-        run: docker rm --force cloakbrowser-smoke cloakbrowser-live cloakbrowser-media 2>/dev/null || true
+        run: docker rm --force --volumes cloakbrowser-smoke cloakbrowser-live cloakbrowser-media 2>/dev/null || true
       - name: Publish tested architecture
         if: inputs.publish_image
         env:
