@@ -3,6 +3,8 @@
 
 ARG LEGACY_ARCH=amd64
 
+FROM ghcr.io/astral-sh/uv:0.13.8 AS uv
+
 FROM scratch AS legacy-amd64
 ADD --checksum=sha256:4a12bcde95fa1bb1beef2b41ab5e5c27c36be78e3be3d0dac8c64d705216670e \
     https://github.com/CloakHQ/CloakBrowser/releases/download/chromium-v146.0.7680.177.5/cloakbrowser-linux-x64.tar.gz \
@@ -22,7 +24,7 @@ WORKDIR /opt/cloakbrowser-bridge
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates python3 python3-pip tar novnc x11vnc xvfb xauth x11-utils openbox \
+      ca-certificates python3 python3-pip tar novnc x11vnc xvfb xauth x11-utils openbox ffmpeg libgomp1 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=legacy /legacy.tar.gz /tmp/cloakbrowser-legacy.tar.gz
@@ -33,12 +35,21 @@ RUN install -d -m 0755 /opt/cloakbrowser-146 \
  && test -n "$legacy_bin" \
  && ln -s "$legacy_bin" /opt/cloakbrowser-146/cloakbrowser
 
+COPY --from=uv /uv /usr/local/bin/uv
+COPY vendor/mediatranscript /opt/mediatranscript-source
+RUN UV_PYTHON_INSTALL_DIR=/opt/mediatranscript-python uv python install 3.12 \
+ && UV_PYTHON_INSTALL_DIR=/opt/mediatranscript-python uv venv --python 3.12 /opt/mediatranscript-venv \
+ && uv pip install --no-cache --python /opt/mediatranscript-venv/bin/python /opt/mediatranscript-source \
+ && uv cache clean \
+ && chmod -R a+rX /opt/mediatranscript-python /opt/mediatranscript-venv /opt/mediatranscript-source
+
 COPY pyproject.toml README.md ./
 COPY scripts/patch_readonly_tabs.py ./patch_readonly_tabs.py
 RUN python3 patch_readonly_tabs.py /opt/cloakbrowser-mcp/node_modules
 COPY src ./src
 RUN python3 -m pip install --break-system-packages --no-cache-dir --no-compile . \
  && install -d -m 0700 /data/profiles/latest /data/profiles/146 /data/cache/146 /data/claude-memory \
+      /data/mediatranscript/data /data/mediatranscript/models /data/mediatranscript/sqlite \
  && chown -R node:node /opt/cloakbrowser-bridge /opt/cloakbrowser-146 /data
 
 ENV HOME=/home/node \
@@ -63,6 +74,17 @@ ENV HOME=/home/node \
     CLOAK_NOVNC_RESOLUTION=1440x900 \
     AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock \
     AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3 \
+    CLOAK_MEDIATRANSCRIPT_ENABLED=true \
+    CLOAK_MEDIATRANSCRIPT_PYTHON=/opt/mediatranscript-venv/bin/python \
+    MEDIATRANSCRIPT_DATA_DIR=/data/mediatranscript/data \
+    MEDIATRANSCRIPT_MODEL_DIR=/data/mediatranscript/models \
+    MEDIATRANSCRIPT_DB_PATH=/data/mediatranscript/sqlite/jobs.sqlite3 \
+    MEDIATRANSCRIPT_MODEL=small \
+    MEDIATRANSCRIPT_LANGUAGE=auto \
+    MEDIATRANSCRIPT_CPU_THREADS=2 \
+    MEDIATRANSCRIPT_WORKERS=1 \
+    MEDIATRANSCRIPT_USE_SUBTITLES_FIRST=true \
+    MEDIATRANSCRIPT_RETENTION_DAYS=30 \
     CLOAKBROWSER_AUTO_UPDATE=false
 
 VOLUME ["/data"]

@@ -1,0 +1,19 @@
+{
+  "repository": "https://github.com/safrano9999/mediatranscript",
+  "commit": "3f1222eceb1edf6a29490ca6406c9b24ecff5b26",
+  "files": {
+    "README.md": "fe521e1b89da467ea460a468e7b51b8ba427e1ccb2b985f563fc90f2f7eac017",
+    "pyproject.toml": "6e9ca84207c665d75a7c7f3f50e2480fc09be0bb3e5aa23ac53a35e5fd4cb134",
+    "src/mediatranscript/__init__.py": "dceab94b446c670905ca37bc7cedf204e745264189b0f9c2102b5ca9aaaa17bf",
+    "src/mediatranscript/__main__.py": "aacea4378ad7817cadcd5968f670de0bcb66e5d6823fcc4f2f6961500073ba23",
+    "src/mediatranscript/config.py": "65cb8eb9c22fefd244257370becbf3093b8d7f59a52d4291e211e7e6087e7037",
+    "src/mediatranscript/db.py": "97f646fcc50a691fb579dc0aa97edd8f4111a7847fbe04a22ad86b4c5e191efd",
+    "src/mediatranscript/main.py": "3748a2f59fe901a0db046d2663790bad2f21ca11e23f1de3438923e1fdc928b9",
+    "src/mediatranscript/pipeline.py": "44d3c8ca9896b71903c657f9166768f0e9344a4bb058ac40a8c1d83be037cfc3",
+    "src/mediatranscript/server.py": "0421706432a87a0091ef69c1068d4fa312ae005d3c00dff2ea798ad3447ea145",
+    "src/mediatranscript/subtitles.py": "c4cbf9c50f6a7e7826e76827504e94e01b1f1cbd0e54886e1babc6f3b8b50292",
+    "tests/test_config.py": "9e0aab5c4a1df89bbf470ff2ca8fe98b2873f9ff20cda63718f331e3e8895ac0",
+    "tests/test_pipeline.py": "9ce7b1ce10b16c4b99d3b99c11f519541b79bc4e0b29f071161746109d54e1bf",
+    "tests/test_subtitles.py": "3aa33733ec752744c624a5da0baf6329096dd03908ebfc687517ebff4646cb4c"
+  }
+}

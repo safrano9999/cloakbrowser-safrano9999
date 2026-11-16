@@ -1,0 +1,4 @@
+#!/bin/sh
+# Mounted only into disposable GitHub Actions acceptance containers.
+export PYTHONPATH=/ci
+exec /opt/mediatranscript-venv/bin/python "$@"

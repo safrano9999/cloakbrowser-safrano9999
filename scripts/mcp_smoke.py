@@ -79,6 +79,10 @@ def main() -> int:
         "AGI_read_notes",
         "AGI_search_notes",
         "AGI_delete_note",
+        "mediatranscript_start_transcription", "mediatranscript_get_status",
+        "mediatranscript_get_metadata", "mediatranscript_get_transcript",
+        "mediatranscript_get_summary", "mediatranscript_list_jobs",
+        "mediatranscript_cancel_job", "mediatranscript_delete_job",
     ):
         if required not in names:
             raise MCPError(f"missing merged tool: {required}")
@@ -93,6 +97,13 @@ def main() -> int:
         raise MCPError("an upstream browser tool is missing session_id")
     if "browser_run_code_unsafe" in names:
         raise MCPError("unsafe code must be hidden by default")
+    for tool in tools:
+        if tool["name"].startswith("mediatranscript_"):
+            if {"engine", "session_id", "browser_session_id"}.intersection(tool["inputSchema"].get("properties", {})):
+                raise MCPError("media tools must not acquire browser session selectors")
+    media = rpc(endpoint, headers, 20, "tools/call", {"name": "mediatranscript_list_jobs", "arguments": {"limit": 1}})
+    if "error" in media or media.get("result", {}).get("isError"):
+        raise MCPError("internal MediaTranscript endpoint is unavailable")
     # Exercise the real socket child in the runner's disposable container.
     for request_id, method in ((3, "AGI_read_notes"), (4, "AGI_search_notes")):
         arguments = {"limit": 1} if method == "AGI_read_notes" else {"query": "smoke", "limit": 1}

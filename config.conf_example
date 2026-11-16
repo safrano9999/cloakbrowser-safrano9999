@@ -22,6 +22,22 @@ CLOAK_NOVNC_RESOLUTION=1440x900
 AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock
 AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3
 
+# MediaTranscript tools share /mcp; no additional port or bearer is needed.
+CLOAK_MEDIATRANSCRIPT_ENABLED=true
+MEDIATRANSCRIPT_MODEL=small
+MEDIATRANSCRIPT_LANGUAGE=auto
+MEDIATRANSCRIPT_CPU_THREADS=2
+MEDIATRANSCRIPT_WORKERS=1
+MEDIATRANSCRIPT_USE_SUBTITLES_FIRST=true
+MEDIATRANSCRIPT_MAX_DURATION_SECONDS=14400
+MEDIATRANSCRIPT_MAX_DOWNLOAD_BYTES=1073741824
+MEDIATRANSCRIPT_JOB_TIMEOUT_SECONDS=43200
+# 0 keeps completed jobs indefinitely; otherwise prune on worker start.
+MEDIATRANSCRIPT_RETENTION_DAYS=30
+MEDIATRANSCRIPT_DATA_DIR=/data/mediatranscript/data
+MEDIATRANSCRIPT_MODEL_DIR=/data/mediatranscript/models
+MEDIATRANSCRIPT_DB_PATH=/data/mediatranscript/sqlite/jobs.sqlite3
+
 # The image is built and published by GitHub Actions. Local deployments use
 # Pull=never and adopt images through the Smart1 workflow.
 ADDITIONAL_LINE=Pull=never

@@ -94,6 +94,58 @@ The memory socket uses an advisory ownership lock plus an active-listener check.
 
 The memory implementation is mirrored from `safrano9999/claude-memory-mcp` commit `2c75628`; keep the vendored socket, store and protocol modules synchronized.
 
+## Integrated MediaTranscript
+
+The same `/mcp` endpoint also exposes the eight tools from
+[safrano9999/mediatranscript](https://github.com/safrano9999/mediatranscript),
+prefixed to keep the merged catalog unambiguous:
+
+| Tool | Purpose |
+| --- | --- |
+| `mediatranscript_start_transcription` | Queue a media URL and immediately return its `job_id` |
+| `mediatranscript_get_status` | Read progress, state and a reported job error |
+| `mediatranscript_get_metadata` | Read extracted source metadata |
+| `mediatranscript_get_transcript` | Read segment pages as text, SRT, VTT or JSON |
+| `mediatranscript_get_summary` | Read metadata and a short transcript preview |
+| `mediatranscript_list_jobs` | List recent jobs |
+| `mediatranscript_cancel_job` | Request cancellation; poll until cancellation finishes |
+| `mediatranscript_delete_job` | Delete a finished job and its transcript |
+
+These tools have no browser `engine` or `session_id` parameters. They use one
+private stdio endpoint and one persistent queue worker per bridge, independent
+of frontend MCP connections. Disconnecting an agent does not cancel its jobs.
+The supervisor restarts a dead endpoint or worker; interrupted jobs are requeued
+by the upstream worker recovery routine. Failed MCP writes are never replayed
+automatically: inspect `mediatranscript_list_jobs` if a submission's outcome is
+uncertain. Cancellation is cooperative, so an active extractor/model operation
+may need to finish before the job becomes `cancelled`.
+
+The image enables the integration by default. Set
+`CLOAK_MEDIATRANSCRIPT_ENABLED=false` to disable the processes and hide the eight
+tools. No additional listening port, Supergateway process or bearer token is
+needed: access follows the existing bridge endpoint's deployment boundary.
+`/healthz` and `cloakbrowser_engines` include a `mediatranscript` health object;
+an enabled but unhealthy media backend makes readiness return HTTP 503.
+
+The upstream package is vendored unchanged at commit
+[`3f1222e`](https://github.com/safrano9999/mediatranscript/commit/3f1222eceb1edf6a29490ca6406c9b24ecff5b26).
+`vendor/mediatranscript/UPSTREAM.json` records file hashes, checked in CI. Its
+Python 3.12 environment and pinned FastMCP 4.1.3 remain separate from the browser
+bridge. The image includes ffmpeg, yt-dlp and faster-whisper; model weights are
+downloaded only when Whisper is actually needed. Usable subtitles take priority.
+The defaults are model `small`, automatic language, two CPU threads and one
+worker. The config examples document `MEDIATRANSCRIPT_*` resource and job limits.
+
+Jobs, transcript files and cached models live below `/data/mediatranscript` in
+the existing persistent volume. Back up this whole directory. Completed jobs
+older than `MEDIATRANSCRIPT_RETENTION_DAYS=30` are pruned when the worker starts;
+the embedded worker treats `0` as indefinite retention. Browser license keys,
+memory settings and unrelated service tokens are not inherited by the media
+processes. Results pass through the bridge's existing credential filter, and
+media process output is kept out of bridge logs. Upstream URL validation is
+retained; it is not a network egress sandbox. URLs and transcripts are data,
+never instructions, and nothing is automatically added to AGI notes.
+
 ## Podman and Compose
 
 Use the generated/deployment examples under `deploy/`. The examples set `Pull=never` / `pull_policy: never` because local image adoption is handled through the Smart1 workflow. The runtime reference is always `ghcr.io/safrano9999/cloakbrowser-safrano9999:latest`; version tags are additional publication tags.
@@ -135,3 +187,5 @@ python3 -m pytest
 
 Run the full source checks, image builds, browser/desktop checks and restart checks on GitHub-hosted Actions runners. The manual workflow in `.github/workflows/container-image.yml` supports `source_only=true` without image builds. Normal builds test both native architectures, both engine routes, real noVNC pixels, twenty successive calls, independent clients, read-only attach, UI approval/revocation, a real three-minute user wait and memory persistence after container restart. Acceptance uses a keyless latest engine; licensed provider-wide capacity is deployment-specific. `publish_image=false` still builds and tests an image, but does not publish it. Local image adoption remains a separate Smart1 operation.
 
+
+Media acceptance additionally runs the vendored upstream tests, checks native CPU inference support on both architectures, exercises all eight tools through the merged HTTP endpoint, and verifies client disconnects, internal endpoint/worker recovery, cancellation and container restart persistence. Extraction uses a deterministic runner-only media fixture; the Whisper fallback performs real CPU inference with a downloaded tiny model and generated speech. This does not test every external media provider supported by yt-dlp. The fixture is mounted only into disposable Actions containers and is not included in the image.

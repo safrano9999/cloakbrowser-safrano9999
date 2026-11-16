@@ -156,6 +156,26 @@ jobs:
         run: |
           docker exec cloakbrowser-smoke python3 -c 'import socket; s=socket.socket(); assert s.connect_ex(("127.0.0.1",6080)) != 0; s.close()'
           docker exec cloakbrowser-smoke python3 -c 'from pathlib import Path; names={p.read_text().strip() for p in Path("/proc").glob("[0-9]*/comm") if p.exists()}; assert not names.intersection({"Xvfb","openbox","x11vnc"}), names'
+      - name: Verify vendored MediaTranscript and native runtime
+        run: |
+          docker exec cloakbrowser-smoke /opt/mediatranscript-venv/bin/python -m unittest discover -s /opt/mediatranscript-source/tests -v
+          docker exec cloakbrowser-smoke /opt/mediatranscript-venv/bin/python -c 'import sys,ctranslate2,faster_whisper,yt_dlp; assert sys.version_info[:2] == (3,12); assert "int8" in ctranslate2.get_supported_compute_types("cpu")'
+      - name: Verify merged media jobs, CPU Whisper and restart persistence
+        env:
+          MCP_ENDPOINT: http://127.0.0.1:13002/mcp
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends espeak-ng
+          espeak-ng -w tests/media_fixture/speech.wav 'This is a test of the media transcription service. The quick brown fox jumps over the lazy dog.'
+          docker run --pull=never --detach --name cloakbrowser-media \
+            --publish 127.0.0.1:13002:3000 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/tests/media_fixture,target=/ci,readonly" \
+            --env CLOAK_MEDIATRANSCRIPT_PYTHON=/ci/python-wrapper \
+            --env MEDIATRANSCRIPT_CI_FIXTURE=github-actions-only \
+            --env MEDIATRANSCRIPT_MODEL=tiny \
+            "$IMAGE:$IMAGE_TAG-$ARCH"
+          python scripts/media_smoke.py
+          docker rm --force cloakbrowser-media
       - name: Install the live-view verification browser on the GitHub runner
         run: |
           python -m pip install playwright
@@ -197,9 +217,10 @@ jobs:
         run: |
           docker logs cloakbrowser-smoke || true
           docker logs cloakbrowser-live || true
+          docker logs cloakbrowser-media || true
       - name: Clean up test container
         if: always()
-        run: docker rm --force cloakbrowser-smoke cloakbrowser-live 2>/dev/null || true
+        run: docker rm --force cloakbrowser-smoke cloakbrowser-live cloakbrowser-media 2>/dev/null || true
       - name: Publish tested architecture
         if: inputs.publish_image
         env:

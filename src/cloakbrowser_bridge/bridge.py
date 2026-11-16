@@ -13,6 +13,7 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import TextContent
 
 from .memory_client import MemoryClient, MemoryClientError
+from .media_client import MediaClient
 from .live_view import LiveViewManager
 from .models import ENGINE_NAMES, EngineName, UpstreamToolSpec, merge_tool_catalog
 from .runtime import EngineDefinition, EngineRuntime, EngineStartError, looks_like_capacity_error
@@ -170,11 +171,12 @@ class BridgeState:
             socket_path=os.getenv("AGI_MEMORY_SOCKET", "/data/claude-memory/memory.sock"),
             database=os.getenv("AGI_MEMORY_DB", "/data/claude-memory/memory.sqlite3"),
         )
+        self.media = MediaClient()
 
     async def start(self) -> None:
         self._closed = False
         await self.live_view.start()
-        await self.memory.start()
+        await asyncio.gather(self.memory.start(), self.media.start())
         if self.config.session_idle_seconds > 0 and self._janitor_task is None:
             self._janitor_task = asyncio.create_task(self._janitor())
 
@@ -194,7 +196,10 @@ class BridgeState:
                 await asyncio.gather(*self._view_closures, return_exceptions=True)
                 await self.live_view.close()
             finally:
-                await self.memory.close()
+                try:
+                    await self.media.close()
+                finally:
+                    await self.memory.close()
 
     async def _janitor(self) -> None:
         interval = max(5.0, min(60.0, self.config.session_idle_seconds / 4))
@@ -552,6 +557,9 @@ class BridgeState:
             result = self._notice(result, startup_block, actual_engine, dispatched=False)
         return result
 
+    async def media_call(self, method: str, params: dict[str, Any]) -> ToolResult:
+        return sanitize_result(_tool_result(await self.media.call(method, params)))
+
     async def memory_call(self, method: str, params: dict[str, Any]) -> Any:
         """Call one user-controlled AGI memory operation over the private socket."""
 
@@ -710,6 +718,7 @@ class BridgeState:
             "auto_fallback": self.config.auto_fallback,
             "ownership_scope": "bridge-local; provider-wide seat state may be unknown",
             "memory": self.memory.status(),
+            "mediatranscript": self.media.status(),
             "live_view": {"enabled": self.live_view.config.enabled,
                           "port": self.live_view.config.port if self.live_view.config.enabled else None},
         }
