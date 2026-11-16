@@ -49,7 +49,7 @@ def test_media_requests_are_routed_once_redacted_and_do_not_create_browser_sessi
         bridge = seeded_bridge()
         specs = [UpstreamToolSpec(name=PREFIX + name, description="Media tool", input_schema={"type": "object", "properties": {}}) for name in TOOL_NAMES]
         bridge.media.tools = AsyncMock(return_value=specs)
-        bridge.media.call = AsyncMock(return_value=CallToolResult(content=[TextContent(type="text", text="Authorization: Bearer private-value")], structuredContent={"token": "private-value"}))
+        bridge.media.call = AsyncMock(return_value=CallToolResult(content=[TextContent(type="text", text="Authorization: Bearer private-value")], structured_content={"token": "private-value"}))
         provider = BridgeProvider(bridge)
         listed = await provider.list_tools()
         assert len({tool.name for tool in listed}) == len(listed)
@@ -90,6 +90,19 @@ def test_media_health_failure_is_visible_without_replaying_jobs():
         assert result["healthy"] is False
         assert "private-service-secret" not in json.dumps(result)
         assert "No jobs were reset" in result["error"]
+    asyncio.run(run())
+
+
+def test_media_health_accepts_successful_sdk_result():
+    async def run():
+        media = MediaClient()
+        media.enabled = True
+        media._ensure_started = AsyncMock()
+        media._worker = SimpleNamespace(returncode=None)
+        media._owner = SimpleNamespace(done=lambda: False)
+        media._session = SimpleNamespace(call_tool=AsyncMock(return_value=CallToolResult(content=[], is_error=False)))
+        result = await media.check_health()
+        assert result["healthy"] and result["state"] == "ready"
     asyncio.run(run())
 
 

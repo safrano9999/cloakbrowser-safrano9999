@@ -190,7 +190,7 @@ class MediaClient:
                 # Checks the endpoint and SQLite without touching browser state.
                 async with asyncio.timeout(8):
                     result = await self._session.call_tool("list_jobs", {"limit": 1})
-                if result.isError:
+                if result.is_error:
                     raise MediaClientError("MediaTranscript database health check failed")
                 self._healthy, self._error = True, None
             except Exception:
