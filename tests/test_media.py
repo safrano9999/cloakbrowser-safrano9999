@@ -1,5 +1,4 @@
 import asyncio
-from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -59,7 +58,9 @@ def test_media_requests_are_routed_once_redacted_and_do_not_create_browser_sessi
                 assert "engine" not in tool.parameters["properties"]
         tool = await provider.get_tool(PREFIX + "list_jobs")
         result = (await tool.run({"limit": 1})).to_mcp_result()
-        assert "private-value" not in result.model_dump_json()
+        # FastMCP returns a (content, structured_content) tuple without _meta.
+        wire = json.dumps(result, default=lambda value: value.model_dump(mode="json", by_alias=True))
+        assert "private-value" not in wire
         bridge.media.call.assert_awaited_once_with(PREFIX + "list_jobs", {"limit": 1})
         assert not bridge.sessions
         await bridge.close()
