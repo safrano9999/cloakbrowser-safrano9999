@@ -205,11 +205,11 @@ async def http_request(app, method, body=None, headers=None, path="/mcp"):
         if message["type"] == "http.response.body" and not message.get("more_body"):
             done.set()
 
-    request_headers = {"host": "127.0.0.1:3000", "accept": "application/json, text/event-stream", "content-type": "application/json", **(headers or {})}
+    request_headers = {"host": "127.0.0.1:8000", "accept": "application/json, text/event-stream", "content-type": "application/json", **(headers or {})}
     scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
              "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "",
              "headers": [(k.lower().encode(), v.encode()) for k, v in request_headers.items()],
-             "client": ("127.0.0.1", 1234), "server": ("127.0.0.1", 3000)}
+             "client": ("127.0.0.1", 1234), "server": ("127.0.0.1", 8000)}
     await asyncio.wait_for(app(scope, receive, send), 5)
     start = next(m for m in output if m["type"] == "http.response.start")
     return start["status"], dict(start["headers"]), b"".join(m.get("body", b"") for m in output).decode()

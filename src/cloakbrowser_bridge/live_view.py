@@ -24,6 +24,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 from .security import redact_text
+from .branding import logo
 
 if TYPE_CHECKING:
     from .bridge import BridgeState
@@ -436,6 +437,7 @@ class LiveViewManager:
                     await ws.close()
 
         return Starlette(routes=[Route("/", page), Route("/view/{view_id}", page),
+            Route("/logo.png", logo), Route("/icon.png", logo), Route("/favicon.ico", logo),
             Route("/api/sessions", sessions), Route("/api/sessions/{view_id}/close", close_session, methods=["POST"]),
             Route("/api/sessions/{view_id}/pin", pin_session, methods=["POST"]),
             Route("/api/sessions/{view_id}/{action}/{identifier}", operator_action, methods=["POST"]),

@@ -146,7 +146,7 @@ jobs:
           CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
         run: |
           docker run --pull=never --detach --name cloakbrowser-smoke \
-            --publish 127.0.0.1:13000:3000 \
+            --publish 127.0.0.1:13000:8000 \
             --env CLOAKBROWSER_LICENSE_KEY \
             "$IMAGE:$IMAGE_TAG-$ARCH"
           for attempt in $(seq 1 60); do
@@ -158,6 +158,8 @@ jobs:
         env:
           MCP_ENDPOINT: http://127.0.0.1:13000/mcp
         run: python scripts/mcp_smoke.py
+      - name: Verify branded assets and Unix-socket MCP connection
+        run: python scripts/socket_branding_smoke.py
       - name: Verify live view is disabled by default
         run: |
           docker exec cloakbrowser-smoke python3 -c 'import socket; s=socket.socket(); assert s.connect_ex(("127.0.0.1",6080)) != 0; s.close()'
@@ -174,7 +176,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends espeak-ng
           espeak-ng -w tests/media_fixture/speech.wav 'This is a test of the media transcription service. The quick brown fox jumps over the lazy dog.'
           docker run --pull=never --detach --name cloakbrowser-media \
-            --publish 127.0.0.1:13002:3000 \
+            --publish 127.0.0.1:13002:8000 \
             --mount "type=bind,source=$GITHUB_WORKSPACE/tests/media_fixture,target=/ci,readonly" \
             --env CLOAK_MEDIATRANSCRIPT_PYTHON=/ci/python-wrapper \
             --env MEDIATRANSCRIPT_CI_FIXTURE=github-actions-only \
@@ -192,7 +194,7 @@ jobs:
           docker rm --force --volumes cloakbrowser-smoke
           docker run --pull=never --detach --name cloakbrowser-live \
             --shm-size=512m \
-            --publish 127.0.0.1:13000:3000 \
+            --publish 127.0.0.1:13000:8000 \
             --publish 127.0.0.1:16080:6080 \
             --env CLOAK_NOVNC_ENABLED=true \
             "$IMAGE:$IMAGE_TAG-$ARCH"
@@ -205,7 +207,9 @@ jobs:
         env:
           MCP_ENDPOINT: http://127.0.0.1:13000/mcp
           NOVNC_ENDPOINT: http://127.0.0.1:16080
-        run: python scripts/novnc_smoke.py
+        run: |
+          python scripts/novnc_smoke.py
+          CLOAK_TEST_CONTAINER=cloakbrowser-live NOVNC_ENDPOINT=http://127.0.0.1:16080 python scripts/socket_branding_smoke.py
       - name: Verify both engines, protected attach, three-minute user wait and restart persistence
         env:
           MCP_ENDPOINT: http://127.0.0.1:13000/mcp

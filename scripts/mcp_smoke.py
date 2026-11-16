@@ -41,7 +41,7 @@ def rpc(endpoint: str, headers: dict[str, str], request_id: int | None, method: 
 
 
 def main() -> int:
-    endpoint = os.getenv("MCP_ENDPOINT", "http://127.0.0.1:3000/mcp")
+    endpoint = os.getenv("MCP_ENDPOINT", "http://127.0.0.1:8000/mcp")
     headers: dict[str, str] = {}
     initialized = rpc(
         endpoint,

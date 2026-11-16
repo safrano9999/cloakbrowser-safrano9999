@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CloakBrowser · Live</title>
+<link rel="icon" type="image/png" href="/icon.png">
 <style>
   :root{font:15px system-ui,sans-serif;color:#e8edf7;background:#111722;color-scheme:dark}
   *{box-sizing:border-box}body{margin:0}a{color:#9fc4ff;text-decoration:none}a:hover{text-decoration:underline}
@@ -30,7 +31,7 @@
   @media(max-width:650px){header{padding:12px;gap:10px}h1{display:none}#menu{position:fixed;right:12px;top:64px}.session-row{flex-wrap:wrap}.row-actions{margin-left:auto}main{padding:0 16px}#sessions{grid-template-columns:1fr}}
 </style>
 <header>
-  <a href="/" aria-label="Session overview">CloakBrowser</a><h1 id="heading">Live Sessions</h1>
+  <a href="/" aria-label="Session overview"><img src="/icon.png" alt="CloakBrowser" width="40" height="38"></a><h1 id="heading">Live Sessions</h1>
   <div id="controls">
     <details id="picker"><summary id="picker-label" aria-controls="menu">Sessions</summary>
       <div id="menu"><p class="muted">Choose a live view. <strong>Pin for MCP</strong> keeps a session open and makes it the default for new MCP connections using its engine. Existing connections keep their browser.</p><div id="choices" aria-label="All browser sessions"></div></div>

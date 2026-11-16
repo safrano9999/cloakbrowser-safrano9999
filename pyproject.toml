@@ -20,7 +20,7 @@ cloakbrowser-bridge = "cloakbrowser_bridge.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-cloakbrowser_bridge = ["live_view.html"]
+cloakbrowser_bridge = ["live_view.html", "assets/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

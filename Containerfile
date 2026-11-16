@@ -56,12 +56,14 @@ COPY src ./src
 RUN python3 -m pip install --break-system-packages --no-cache-dir --no-compile . \
  && install -d -m 0700 /data/profiles/latest /data/profiles/146 /data/cache/146 /data/claude-memory \
       /data/mediatranscript/data /data/mediatranscript/models /data/mediatranscript/sqlite \
+ && install -d -o node -g node -m 0700 /run/cloakbrowser \
  && chown -R node:node /opt/cloakbrowser-bridge /opt/cloakbrowser-146 /data
 
 ENV HOME=/home/node \
     CLOAK_HTTP_HOST=0.0.0.0 \
-    CLOAK_HTTP_PORT=3000 \
+    CLOAK_HTTP_PORT=8000 \
     CLOAK_HTTP_PATH=/mcp \
+    CLOAK_HTTP_SOCKET=/run/cloakbrowser/mcp.sock \
     CLOAK_LATEST_COMMAND="node /opt/cloakbrowser-mcp/dist/cli.js" \
     CLOAK_LEGACY_COMMAND="node /opt/cloakbrowser-mcp/dist/cli.js" \
     CLOAK_LATEST_PROFILE_ROOT=/data/profiles/latest \
@@ -94,7 +96,7 @@ ENV HOME=/home/node \
     CLOAKBROWSER_AUTO_UPDATE=false
 
 VOLUME ["/data"]
-EXPOSE 3000 6080
+EXPOSE 8000 6080
 
 # Replace the base image's launcher-socket probe: this image owns an HTTP bridge.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

@@ -16,6 +16,8 @@ from .security import redact_text
 from .http_lifecycle import InitializeProfiles, SessionDeletion
 from .models import UpstreamToolSpec
 from .media_client import PREFIX as MEDIA_PREFIX, TOOL_NAMES as MEDIA_TOOLS
+from .branding import logo, server_icon
+from .http_socket import http_listeners
 
 
 class BridgeServer(FastMCP):
@@ -135,8 +137,11 @@ def create_server(bridge: BridgeState | None = None) -> FastMCP:
         instructions=_server_instructions(),
         providers=[BridgeProvider(bridge)],
         lifespan=lifespan,
+        icons=[server_icon()],
     )
     server.add_middleware(InitializeProfiles(bridge))
+    for asset_path in ("/logo.png", "/icon.png", "/favicon.ico"):
+        server.custom_route(asset_path, methods=["GET", "HEAD"])(logo)
 
     @server.custom_route("/healthz", methods=["GET"])
     async def health(_: Any) -> JSONResponse:
@@ -301,7 +306,12 @@ mcp = create_server(bridge)
 
 def run() -> None:
     host = os.getenv("CLOAK_HTTP_HOST", "0.0.0.0")
-    port = int(os.getenv("CLOAK_HTTP_PORT", "3000"))
+    port = int(os.getenv("CLOAK_HTTP_PORT", "8000"))
     path = os.getenv("CLOAK_HTTP_PATH", "/mcp")
-    mcp.run(transport="streamable-http", host=host, port=port, path=path)
+    local = os.getenv("CLOAK_HTTP_SOCKET", "").strip()
+    if local:
+        with http_listeners(host, port, local) as sockets:
+            mcp.run(transport="streamable-http", host=host, port=port, path=path, sockets=sockets)
+    else:
+        mcp.run(transport="streamable-http", host=host, port=port, path=path)
 

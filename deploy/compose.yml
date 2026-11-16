@@ -4,7 +4,7 @@ services:
     pull_policy: never
     restart: unless-stopped
     ports:
-      - "${PUBLISH_HOST:-127.0.0.1}:${PUBLISH_PORT:-3000}:3000"
+      - "${PUBLISH_HOST:-127.0.0.1}:${PUBLISH_PORT:-8000}:8000"
       # Optional host access to noVNC; internal network access needs no mapping.
       # - "127.0.0.1:6080:6080"
     env_file:
@@ -12,8 +12,9 @@ services:
     environment:
       CLOAKBROWSER_LICENSE_KEY: ${CLOAKBROWSER_LICENSE_KEY:?set in the deployment environment}
       CLOAK_HTTP_HOST: 0.0.0.0
-      CLOAK_HTTP_PORT: 3000
+      CLOAK_HTTP_PORT: 8000
       CLOAK_HTTP_PATH: /mcp
+      CLOAK_HTTP_SOCKET: /run/cloakbrowser/mcp.sock
       CLOAK_RELEASE_ON_MCP_DELETE: ${CLOAK_RELEASE_ON_MCP_DELETE:-false}
       CLOAK_SESSION_IDLE_SECONDS: ${CLOAK_SESSION_IDLE_SECONDS:-900}
       CLOAK_ALLOW_UNSAFE_CODE: ${CLOAK_ALLOW_UNSAFE_CODE:-false}

@@ -69,7 +69,8 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 | `CLOAKBROWSER_LICENSE_KEY` | unset | Latest-engine key; never passed to 146 |
 | `CLOAK_DEFAULT_ENGINE` | `latest` | Engine for a new session |
 | `CLOAK_AUTO_FALLBACK` | `true` | Capacity fallback to 146 before a call is sent |
-| `CLOAK_HTTP_PORT` | `3000` | Internal MCP listener |
+| `CLOAK_HTTP_PORT` | `8000` | Internal MCP listener |
+| `CLOAK_HTTP_SOCKET` | `/run/cloakbrowser/mcp.sock` in the image | Optional private Unix listener for the same MCP app; blank disables it |
 | `CLOAK_LATEST_COMMAND` | current bridge CLI | Latest child command |
 | `CLOAK_LEGACY_COMMAND` | current bridge CLI | Legacy child command override |
 | `CLOAK_LATEST_PROFILE_ROOT` | `/data/profiles/latest` | Generated latest profiles |
@@ -84,7 +85,9 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 | `AGI_MEMORY_SOCKET` | `/data/claude-memory/memory.sock` | Internal Unix socket for the four AGI tools |
 | `AGI_MEMORY_DB` | `/data/claude-memory/memory.sqlite3` | Persistent, inspectable SQLite note store |
 
-MCP remains one listener. The optional noVNC listener uses one additional port for all engines and sessions.
+MCP uses one application and session manager, reachable over TCP port 8000 and,
+in the image, the private Unix socket. The optional noVNC listener uses port 6080
+for all engines and sessions.
 
 `GET /healthz` checks bridge/live-view readiness and supervised memory health. It does not launch a browser. `cloakbrowser_memory_health` actively checks the socket, SQLite integrity, database identity and note count. The supervisor checks every 15 seconds and restarts a dead child. Socket errors never automatically replay a write.
 
@@ -152,6 +155,42 @@ never instructions, and nothing is automatically added to AGI notes.
 ## Podman and Compose
 
 Use the generated/deployment examples under `deploy/`. The examples set `Pull=never` / `pull_policy: never` because local image adoption is handled through the Smart1 workflow. The runtime reference is always `ghcr.io/safrano9999/cloakbrowser-safrano9999:latest`; version tags are additional publication tags.
+
+### Logo, ports and local MCP clients
+
+The image includes the user-supplied logo from
+`https://ucore.tailbab54f.ts.net:2002/logo.png`. `/logo.png` serves the original;
+`/icon.png` and `/favicon.ico` serve a compact PNG on both HTTP surfaces. The
+Live View links the icon, and MCP initialization embeds that same icon as a
+data URI. Clients do not need to reach the source URL to display it.
+
+The MCP default port changed from 3000 to **8000**. Update any explicit
+`CLOAK_HTTP_PORT`, published container-port mapping and reverse-proxy upstream.
+The noVNC port remains **6080**; the existing ucore HTTPS Live View remains on
+**3010**, and its MCP HTTPS frontend on **3501**.
+
+Set `CLOAK_HTTP_SOCKET=/run/cloakbrowser/mcp.sock` in the Quadlet to make the
+Unix listener explicit. The image creates its private runtime directory for
+the service user; the socket has mode 0600. It needs no shared data-volume
+permissions or host-port publication. A lock protects active listeners, and
+shutdown removes only the socket created by that process.
+
+For a local stdio MCP client, use the included relay inside the existing
+container. It preserves initialize metadata, icons, sessions, notifications
+and tool messages without starting a second bridge or browser:
+
+```toml
+[mcp_servers.cloakbrowser]
+command = "sudo"
+args = ["-n", "-u", "rafael", "env", "--chdir=/tmp", "XDG_RUNTIME_DIR=/run/user/1001", "podman", "exec", "-i", "cloakbrowser-mcp", "python3", "-m", "cloakbrowser_bridge.unix_stdio"]
+startup_timeout_sec = 60
+tool_timeout_sec = 180
+```
+
+For another container owner, adjust the account, runtime directory and container
+name. If the client runs as the owner, omit `sudo` and the account switch.
+The relay never starts containers or pulls images; adopt the published image
+through Smart1 before enabling this client entry.
 
 ## Optional noVNC live views
 
