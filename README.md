@@ -131,7 +131,10 @@ The upstream package is vendored unchanged at commit
 [`3f1222e`](https://github.com/safrano9999/mediatranscript/commit/3f1222eceb1edf6a29490ca6406c9b24ecff5b26).
 `vendor/mediatranscript/UPSTREAM.json` records file hashes, checked in CI. Its
 Python 3.12 environment and pinned FastMCP 4.1.3 remain separate from the browser
-bridge. The image includes ffmpeg, yt-dlp and faster-whisper; model weights are
+bridge. `media-constraints.txt` pins PyAV 18.0.0 because faster-whisper 1.2.1
+uses the `metadata_errors` argument removed in PyAV 19; CI decodes real WAV
+audio and performs inference to verify this boundary. The image includes
+ffmpeg, yt-dlp and faster-whisper; model weights are
 downloaded only when Whisper is actually needed. Usable subtitles take priority.
 The defaults are model `small`, automatic language, two CPU threads and one
 worker. The config examples document `MEDIATRANSCRIPT_*` resource and job limits.

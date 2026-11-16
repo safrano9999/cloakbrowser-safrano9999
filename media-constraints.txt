@@ -1,0 +1,3 @@
+# faster-whisper 1.2.1 uses av.open(metadata_errors=...), removed by PyAV 19.
+# Verified against https://github.com/PyAV-Org/PyAV/blob/v18.0.0/av/container/core.py
+av==18.0.0
