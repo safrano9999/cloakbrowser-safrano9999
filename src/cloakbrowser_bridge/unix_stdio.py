@@ -18,7 +18,7 @@ async def relay(path: str) -> None:
     transport = httpx2.AsyncHTTPTransport(uds=path)
     async with httpx2.AsyncClient(transport=transport, timeout=httpx2.Timeout(900, connect=10),
                                 follow_redirects=False, trust_env=False) as http:
-        async with streamable_http_client("http://localhost/mcp", http_client=http) as (upstream_read, upstream_write, _):
+        async with streamable_http_client("http://localhost/mcp", http_client=http) as (upstream_read, upstream_write):
             async with stdio_server() as (local_read, local_write):
                 async with anyio.create_task_group() as tasks:
                     async def copy(source, destination):
