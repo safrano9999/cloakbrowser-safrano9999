@@ -102,6 +102,11 @@ jobs:
       ARCH: ${{ matrix.architecture }}
       DOCKER_BUILD_RECORD_UPLOAD: "false"
     steps:
+      - name: Free space for the native browser image
+        run: |
+          df -h /
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup /opt/ghc
+          df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
