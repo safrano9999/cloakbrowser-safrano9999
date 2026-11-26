@@ -35,6 +35,33 @@ RUN install -d -m 0755 /opt/cloakbrowser-146 \
  && test -n "$legacy_bin" \
  && ln -s "$legacy_bin" /opt/cloakbrowser-146/cloakbrowser
 
+# Download the signed build with the upstream installer. Only the extracted
+# browser enters the image. License metadata and download state stay on tmpfs.
+ENV CLOAK_LATEST_VERSION=156.0.8078.47.8
+RUN --mount=type=secret,id=CLOAKBROWSER_LICENSE_KEY,required=true \
+    --mount=type=tmpfs,target=/tmp/pro-installer <<'SH'
+set -eu
+export HOME=/tmp/pro-installer CLOAKBROWSER_CACHE_DIR=/tmp/pro-installer/cache
+export CLOAKBROWSER_AUTO_UPDATE=false
+unset CLOAKBROWSER_BINARY_PATH
+cd /opt/cloakbrowser-mcp
+node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ensureBinary } from 'cloakbrowser';
+const version = process.env.CLOAK_LATEST_VERSION;
+const license = readFileSync('/run/secrets/CLOAKBROWSER_LICENSE_KEY', 'utf8').trim();
+if (!license) throw new Error('Missing Pro build license');
+const binary = await ensureBinary(license, version);
+const expected = join(process.env.CLOAKBROWSER_CACHE_DIR, 'chromium-' + version + '-pro', 'chrome');
+if (binary !== expected) throw new Error('The installer returned an unexpected Chromium build');
+JS
+build_dir="chromium-${CLOAK_LATEST_VERSION}-pro"
+install -d /opt/cloakbrowser-pro
+cp -a "$CLOAKBROWSER_CACHE_DIR/$build_dir" /opt/cloakbrowser-pro/
+"/opt/cloakbrowser-pro/$build_dir/chrome" --version | grep -F "${CLOAK_LATEST_VERSION%.*}"
+SH
+
 COPY --from=uv /uv /usr/local/bin/uv
 COPY vendor/mediatranscript /opt/mediatranscript-source
 COPY media-constraints.txt /opt/mediatranscript-constraints.txt

@@ -92,6 +92,19 @@ class EngineDefinition:
             version=os.getenv("CLOAK_LEGACY_VERSION", "146"),
         )
 
+    def prepare_cache(self) -> None:
+        self.cache_root.mkdir(parents=True, exist_ok=True)
+        if self.name != "latest" or not self.license_key:
+            return
+        bundled = Path("/opt/cloakbrowser-pro") / f"chromium-{self.version}-pro"
+        if (bundled / "chrome").is_file():
+            cached = self.cache_root / bundled.name
+            try:
+                cached.symlink_to(bundled, target_is_directory=True)
+            except FileExistsError:
+                if not (cached / "chrome").is_file():
+                    raise RuntimeError(f"Incomplete Chromium cache entry: {cached}") from None
+
     def environment(self, profile: Path) -> dict[str, str]:
         """Build a child environment without leaking the latest key to legacy."""
 
@@ -107,6 +120,8 @@ class EngineDefinition:
         if self.name == "latest":
             if self.license_key:
                 env["CLOAKBROWSER_LICENSE_KEY"] = self.license_key
+                if re.fullmatch(r"[0-9]+(?:\.[0-9]+){4}", self.version):
+                    env["CLOAKBROWSER_VERSION"] = self.version
         elif self.binary_path:
             env["CLOAKBROWSER_BINARY_PATH"] = self.binary_path
         return env
@@ -149,7 +164,7 @@ class EngineRuntime:
         assert self._ready is not None
         try:
             self.profile.mkdir(parents=True, exist_ok=True)
-            self.definition.cache_root.mkdir(parents=True, exist_ok=True)
+            self.definition.prepare_cache()
             async with AsyncExitStack() as stack:
                 command, *args = self.definition.command
                 environment = self.definition.environment(self.profile)

@@ -26,8 +26,10 @@ def test_latest_environment_only_uses_explicit_key(monkeypatch, tmp_path):
         profile_root=tmp_path / "profiles",
         cache_root=tmp_path / "cache",
         license_key=os.environ["CLOAKBROWSER_LICENSE_KEY"],
+        version="156.0.8078.47.8",
     )
     env = definition.environment(tmp_path / "profiles" / "one")
+    assert env["CLOAKBROWSER_VERSION"] == "156.0.8078.47.8"
     assert env["CLOAKBROWSER_LICENSE_KEY"] == "cb_secret"
     assert "CLOAKBROWSER_BINARY_PATH" not in env
 

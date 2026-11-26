@@ -52,6 +52,8 @@ Pass the existing CloakBrowser profile through the initialize metadata used by t
 }
 ```
 
+The private image includes Pro Stable Chromium `156.0.8078.47.8` for Linux x64 and ARM64. The build uses the upstream signed download and a GitHub Actions build secret. Licensed launches select this version even when the mounted cache contains an older build. Each deployment supplies its own runtime license key.
+
 The same profile must never be opened concurrently or reused automatically by the legacy engine. A fallback receives a separate profile. The latest child receives `CLOAKBROWSER_LICENSE_KEY`; the legacy environment explicitly removes that variable and uses the pinned executable at `/opt/cloakbrowser-146/cloakbrowser`.
 
 Initialize metadata is retained for subsequent requests. Profile reservations belong to a `(session, engine)` pair: switching engines while the same configured profile is still in use is rejected. A successful MCP HTTP `DELETE` normally detaches only the transport; explicit release, the noVNC close control, idle cleanup, or service shutdown closes the child processes and releases reservations.

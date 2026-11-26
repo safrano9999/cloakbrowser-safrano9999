@@ -121,10 +121,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Build native architecture image
+        env:
+          CLOAK_PRO_BUILD_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a
         with:
           context: .
           file: Containerfile
+          secret-envs: |
+            CLOAKBROWSER_LICENSE_KEY=CLOAK_PRO_BUILD_KEY
           build-args: |
             LEGACY_ARCH=${{ matrix.architecture }}
           platforms: linux/${{ matrix.architecture }}
@@ -154,6 +158,31 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: Verify the licensed bridge selects the embedded Chromium build
+        run: |
+          docker exec -i cloakbrowser-smoke python3 - <<'PYTHON'
+          import os
+          import subprocess
+          import tempfile
+          from pathlib import Path
+          from cloakbrowser_bridge.runtime import EngineDefinition
+
+          with tempfile.TemporaryDirectory() as directory:
+              os.environ["CLOAK_LATEST_CACHE_ROOT"] = directory
+              engine = EngineDefinition.from_env("latest")
+              assert engine.license_key
+              engine.prepare_cache()
+              child = engine.environment(Path(directory) / "profile")
+              check = """
+                  import { ensureBinary } from 'cloakbrowser';
+                  import { realpathSync } from 'node:fs';
+                  const path = await ensureBinary();
+                  const bundled = '/opt/cloakbrowser-pro/chromium-' + process.env.CLOAKBROWSER_VERSION + '-pro/chrome';
+                  if (realpathSync(path) !== bundled) throw new Error('Expected the embedded Chromium');
+              """
+              subprocess.run(["node", "--input-type=module", "-e", check], env=child,
+                             cwd="/opt/cloakbrowser-mcp", check=True)
+          PYTHON
       - name: Verify MCP, memory socket and legacy browser
         env:
           MCP_ENDPOINT: http://127.0.0.1:13000/mcp
