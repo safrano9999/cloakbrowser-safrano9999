@@ -25,7 +25,7 @@ async def check_socket():
             assert initialized.server_info.name == "cloakbrowser-safrano9999"
             icons = initialized.server_info.icons
             assert icons and icons[0].mime_type == "image/png"
-            assert base64.b64decode(icons[0].src.split(",", 1)[1]) == (ASSETS / "icon.png").read_bytes()
+            assert base64.b64decode(icons[0].src.split(",", 1)[1]) == (ASSETS / "mcp-icon.png").read_bytes()
             listed = await client.list_tools()
             names = {tool.name for tool in listed.tools}
             assert {"browser_navigate", "cloakbrowser_sessions", "AGI_read_notes"} <= names
@@ -41,7 +41,8 @@ def main():
         for route, filename in [("/logo.png", "logo.png"), ("/icon.png", "icon.png"), ("/favicon.ico", "icon.png")]:
             with urllib.request.urlopen(endpoint + route, timeout=10) as response:
                 assert response.headers.get_content_type() == "image/png"
-                assert response.read() == (ASSETS / filename).read_bytes()
+                expected = "mcp-icon.png" if endpoint == endpoints[0] else filename
+                assert response.read() == (ASSETS / expected).read_bytes()
     if os.getenv("NOVNC_ENDPOINT"):
         with urllib.request.urlopen(os.environ["NOVNC_ENDPOINT"], timeout=10) as response:
             assert b'rel="icon" type="image/png" href="/icon.png"' in response.read()

@@ -9,14 +9,14 @@ from fastmcp.server.providers import Provider
 from pydantic import PrivateAttr
 from fastmcp.tools.base import Tool, ToolResult
 from starlette.middleware import Middleware as ASGIMiddleware
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 
 from .bridge import BridgeState, BridgeToolError, current_session_key
 from .security import redact_text
 from .http_lifecycle import InitializeProfiles, SessionDeletion
 from .models import UpstreamToolSpec
 from .media_client import PREFIX as MEDIA_PREFIX, TOOL_NAMES as MEDIA_TOOLS
-from .branding import logo, server_icon
+from .branding import mcp_logo, server_icon
 from .http_socket import http_listeners
 
 
@@ -140,8 +140,15 @@ def create_server(bridge: BridgeState | None = None) -> FastMCP:
         icons=[server_icon()],
     )
     server.add_middleware(InitializeProfiles(bridge))
-    for asset_path in ("/logo.png", "/icon.png", "/favicon.ico"):
-        server.custom_route(asset_path, methods=["GET", "HEAD"])(logo)
+    for asset_path in ("/logo.png", "/icon.png", "/favicon.png", "/favicon.ico"):
+        server.custom_route(asset_path, methods=["GET", "HEAD"])(mcp_logo)
+
+    @server.custom_route("/", methods=["GET", "HEAD"])
+    async def landing(_request):
+        return HTMLResponse('<!doctype html><html lang="en"><head><meta name="citadel-page-role" '
+                            'content="mcp-discovery"><title>CloakBrowser MCP</title>'
+                            '<link rel="icon" href="/favicon.png"></head>'
+                            '<body><h1>CloakBrowser MCP</h1><p>MCP endpoint: /mcp</p></body></html>')
 
     @server.custom_route("/healthz", methods=["GET"])
     async def health(_: Any) -> JSONResponse:

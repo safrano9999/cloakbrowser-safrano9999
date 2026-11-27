@@ -163,8 +163,8 @@ Use the generated/deployment examples under `deploy/`. The examples set `Pull=ne
 The image includes the user-supplied logo from
 `https://ucore.tailbab54f.ts.net:2002/logo.png`. `/logo.png` serves the original;
 `/icon.png` and `/favicon.ico` serve a compact PNG on both HTTP surfaces. The
-Live View links the icon, and MCP initialization embeds that same icon as a
-data URI. Clients do not need to reach the source URL to display it.
+Live View uses the original icon. MCP routes and initialization use the
+CloakBrowser icon with the MCP corner mark; initialization embeds it as a data URI. Clients do not need to reach the source URL to display it.
 
 The MCP default port changed from 3000 to **8000**. Update any explicit
 `CLOAK_HTTP_PORT`, published container-port mapping and reverse-proxy upstream.
