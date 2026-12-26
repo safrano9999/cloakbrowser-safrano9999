@@ -20,7 +20,7 @@ def seeded_bridge(**config):
     bridge = BridgeState(BridgeConfig(session_idle_seconds=0, **config))
     bridge._catalog = {
         name: UpstreamToolSpec(name, name, add_engine_parameter({"type": "object"}))
-        for name in ("browser_click", "browser_navigate", "browser_snapshot", "browser_tabs", "browser_evaluate")
+        for name in ("browser_close", "browser_click", "browser_navigate", "browser_snapshot", "browser_tabs", "browser_evaluate")
     }
     bridge._catalog_updated = time.monotonic()
     return bridge

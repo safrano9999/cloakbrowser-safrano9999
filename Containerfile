@@ -37,7 +37,7 @@ RUN install -d -m 0755 /opt/cloakbrowser-146 \
 
 # Download the signed build with the upstream installer. Only the extracted
 # browser enters the image. License metadata and download state stay on tmpfs.
-ENV CLOAK_LATEST_VERSION=156.0.8078.47.8
+ENV CLOAK_LATEST_VERSION=159.0.8154.58.4
 RUN --mount=type=secret,id=CLOAKBROWSER_LICENSE_KEY,required=true \
     --mount=type=tmpfs,target=/tmp/pro-installer <<'SH'
 set -eu

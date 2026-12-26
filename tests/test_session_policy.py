@@ -201,3 +201,59 @@ def test_metadata_and_redaction_reach_serialized_mcp_result():
     assert wire.meta["cloakbrowser"]["session_id"] == "browser-A"
     assert "private" not in wire.content[0].text
     assert wire.structured_content["cookie"] == "[REDACTED]"
+
+
+@pytest.mark.parametrize("engine", ["latest", "146"])
+def test_only_creator_can_close_viewed_browser_without_grant(stub, monkeypatch, engine):
+    async def run():
+        bridge = seeded_bridge()
+        await bridge.call_tool("browser_navigate", {"engine": engine})
+        state = bridge.sessions["direct"]
+        runtime = state.runtimes[engine]
+        runtime.protected = True
+        await bridge.control.attach("foreign", "direct", engine)
+        monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "foreign")
+        for args in ({}, {"session_id": "direct"}, {"browser_session_id": "direct"}):
+            with pytest.raises(BridgeToolError, match="read-only"):
+                await bridge.call_tool("browser_close", args)
+        monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "direct")
+        await bridge.control.attach("direct", "direct", engine)
+        with pytest.raises(BridgeToolError, match="read-only"):
+            await bridge.call_tool("browser_tabs", {"action": "close"})
+        await bridge.call_tool("browser_close", {"session_id": "direct", "engine": engine})
+        assert runtime.closed and not state.runtimes and not bridge.profile_owners
+        assert not bridge.control.access
+        assert [name for _, name, _ in stub.calls] == ["browser_navigate", "browser_close"]
+        await bridge.close()
+    asyncio.run(run())
+
+
+def test_close_does_not_launch_a_browser(stub):
+    async def run():
+        bridge = seeded_bridge()
+        with pytest.raises(BridgeToolError, match="No active browser"):
+            await bridge.call_tool("browser_close", {"engine": "latest"})
+        assert not stub.calls and not bridge.profile_owners
+        await bridge.close()
+    asyncio.run(run())
+
+
+def test_live_catalog_recovers_from_failed_premium_probe(stub, monkeypatch):
+    async def run():
+        bridge = seeded_bridge()
+        bridge._catalog_errors["latest"] = "Probe failed"
+        probes = []
+
+        async def start(runtime):
+            if runtime.profile.name == ".catalog-probe":
+                probes.append(runtime.definition.name)
+            runtime.tools = [bridge._catalog["browser_snapshot"]]
+            return runtime.tools
+
+        monkeypatch.setattr(stub, "start", start)
+        await bridge.call_tool("browser_navigate", {})
+        status = (await bridge.status())["engines"]["latest"]
+        assert status["catalog_available"] and status["catalog_error"] is None
+        assert probes == ["146"]
+        await bridge.close()
+    asyncio.run(run())

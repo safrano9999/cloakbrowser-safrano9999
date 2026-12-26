@@ -243,6 +243,15 @@ class BridgeState:
             catalogs: dict[EngineName, list[UpstreamToolSpec]] = {"latest": [], "146": []}
             errors: dict[str, str] = {}
             for engine in ENGINE_NAMES:
+                # A running child has already returned its complete tools/list.
+                # Reuse it even when a headless catalog probe previously failed.
+                for state in self.sessions.values():
+                    runtime = state.runtimes.get(engine)
+                    if not state.closed and getattr(runtime, "tools", None) and not getattr(runtime, "_closed", False):
+                        catalogs[engine] = list(runtime.tools)
+                        break
+                if catalogs[engine]:
+                    continue
                 definition = self.definitions[engine]
                 probe = EngineRuntime(
                     definition=definition,
@@ -362,6 +371,8 @@ class BridgeState:
                         self.profile_owners.pop(profile, None)
             raise
         state.runtimes[engine] = runtime
+        if engine in self._catalog_errors and getattr(runtime, "tools", None):
+            self._catalog_updated = float("-inf")
         state.last_used = time.monotonic()
         return runtime
 
@@ -444,6 +455,8 @@ class BridgeState:
             try:
                 actual = requested or state.selected_engine or self.config.default_engine
                 runtime = state.runtimes.get(actual)
+                if name == "browser_close" and runtime is None:
+                    raise BridgeToolError("No active browser to close on this engine")
                 if runtime is not None:
                     self.control.authorize(key, state, actual, runtime, name, args)
                 audit("tool_route", client_id=key, session_id=state.key, engine=actual, tool=name)
@@ -672,8 +685,11 @@ class BridgeState:
                 "engine": engine,
             }
         state, runtime = self.control.target(session_key, engine)
-        self.control.authorize(current_session_key(), state, engine, runtime, "browser_close", {})
-        released = await self.release_engine(session_key, engine)
+        async with state.lock:
+            if state.closed or state.runtimes.get(engine) is not runtime:
+                raise BridgeToolError("Selected browser was closed; select a session again")
+            self.control.authorize(current_session_key(), state, engine, runtime, "cloakbrowser_release", {})
+            released = await self._release_engine_locked(state, engine)
         return {
             "released": released,
             "session_id": session_key,
@@ -748,7 +764,11 @@ class BridgeState:
             "only changes the view; use its Pin for MCP control to change the shared default. "
             "Unknown targets fail without opening a replacement. Do not create new sessions "
             "for each call. Read _meta.cloakbrowser.browser_session_id to retain the actual target.\n\n"
-            "Use browser_close to release a browser runtime cleanly. HTTP session deletion "
+            "Before disconnecting, call browser_close(session_id=..., engine=...) on the same "
+            "stateful MCP connection that opened the browser. Use the actual engine and session_id "
+            "from the tool result. The creator can always close its own browser, even after Live View "
+            "or a read-only attach. This frees that engine only. Other clients need operator approval. "
+            "HTTP session deletion "
             "normally leaves browsers open (unless CLOAK_RELEASE_ON_MCP_DELETE=true). "
             "Only confirmed-empty sessions without open tabs, active locks, pins, pending "
             "handoffs, or any previous Live View use can expire after CLOAK_SESSION_IDLE_SECONDS "
@@ -771,7 +791,7 @@ class BridgeState:
             "filename, and browser_evaluate with exactly () => location.href, () => document.title, "
             "or () => ({url: location.href, title: document.title}). These evaluate projections "
             "are answered from tab metadata, not executed. Arbitrary JavaScript needs write access. "
-            "After a session has been viewed in noVNC, writes require explicit operator approval "
+            "After noVNC viewing, other writes still require operator approval "
             "even for its creator. Request cloakbrowser_attach(read_only=false); the user approves "
             "that client in the session dropdown. A tool's confirm=true cannot grant write access. "
             "cloakbrowser_wait_for_user returns within 40 seconds; repeat its wait_id while pending "
