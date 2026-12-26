@@ -69,10 +69,14 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - name: Require a private repository
+      - name: Require the trusted main branch and a private GHCR package
         env:
           GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = safrano9999/cloakbrowser-safrano9999
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(gh api users/safrano9999/packages/container/cloakbrowser-safrano9999 --jq .visibility)" = private
       - name: Resolve immutable build tag
         id: version
         env:
