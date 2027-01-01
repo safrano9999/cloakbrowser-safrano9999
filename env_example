@@ -22,18 +22,12 @@ AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3
 # MediaTranscript tools share /mcp; no additional port or bearer is needed.
 CLOAK_MEDIATRANSCRIPT_ENABLED=true
 MEDIATRANSCRIPT_MODEL=small
-MEDIATRANSCRIPT_LANGUAGE=auto
-#choices: azure whisper
-MEDIATRANSCRIPT_AUTO_BACKEND=azure
-# Ordered subtitle language codes for automatic selection.
-MEDIATRANSCRIPT_SUBTITLE_LANGUAGES=de,en
 #choices: none librewolf chromium
 MEDIATRANSCRIPT_COOKIE_BROWSER=none
 # Absolute profile path inside the service, for example /run/media-profile.
 MEDIATRANSCRIPT_COOKIE_PROFILE=
 MEDIATRANSCRIPT_CPU_THREADS=2
 MEDIATRANSCRIPT_WORKERS=1
-MEDIATRANSCRIPT_USE_SUBTITLES_FIRST=true
 MEDIATRANSCRIPT_MAX_DURATION_SECONDS=14400
 MEDIATRANSCRIPT_MAX_DOWNLOAD_BYTES=1073741824
 MEDIATRANSCRIPT_JOB_TIMEOUT_SECONDS=43200
@@ -47,12 +41,19 @@ MEDIATRANSCRIPT_DB_PATH=/data/mediatranscript/sqlite/jobs.sqlite3
 # Leave blank when several clients use separate generated profiles.
 CLOAK_DEFAULT_PROFILE=
 
-
-# Optional Azure Speech backend, selected per MCP job with backend=azure.
-MAI_TRANSCRIBE_REGION=northeurope
-# Use standard for regional Azure Speech fast transcription.
-MAI_TRANSCRIBE_MODEL=MAI-Transcribe-2
+# German transcription preset | Azure Speech Standard
+# Default MCP requests try subtitles first, then Azure. Set backend=azure to skip subtitles.
+MEDIATRANSCRIPT_AUTO_BACKEND=azure
+MEDIATRANSCRIPT_USE_SUBTITLES_FIRST=true
+# German by default. Azure standard maps de to de-DE. MCP language overrides this setting.
+MEDIATRANSCRIPT_LANGUAGE=de
+# Ordered CSV used when language=auto.
+MEDIATRANSCRIPT_SUBTITLE_LANGUAGES=de,en
+# Regional Azure Speech fast transcription. Use the region that owns the key.
+MAI_TRANSCRIBE_REGION=germanywestcentral
+MAI_TRANSCRIBE_MODEL=standard
 MAI_TRANSCRIBE_API_VERSION=2025-10-15
+# Maximum encoded upload in bytes (25 MiB).
 MAI_TRANSCRIBE_MAX_FILE_SIZE=26214400
 #secret
 MAI_TRANSCRIBE_API_KEY=
