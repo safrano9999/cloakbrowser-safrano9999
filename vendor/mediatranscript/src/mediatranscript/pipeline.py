@@ -96,14 +96,17 @@ class JobManager:
             raise ValueError("force_whisper conflicts with the Azure backend")
         if backend == "azure" and not self.settings.azure_key:
             raise ValueError("Azure Speech requires MAI_TRANSCRIBE_API_KEY")
-        selected_model = model or (self.settings.azure_model if backend == "azure" else self.settings.model)
+        selected_backend = self.settings.auto_backend if backend == "auto" else backend
+        if force_whisper:
+            selected_backend = "whisper"
+        selected_model = model or (self.settings.azure_model if selected_backend == "azure" else self.settings.model)
         selected_language = language or self.settings.language
         if not _SAFE_NAME.fullmatch(selected_model):
             raise ValueError("model contains unsupported characters")
         if not _SAFE_NAME.fullmatch(selected_language) and selected_language.lower() != "auto":
             raise ValueError("language contains unsupported characters")
         use_subtitles = self.settings.use_subtitles_first if subtitles is None else bool(subtitles)
-        job_id = self.store.create(url, selected_model, selected_language, use_subtitles and backend == "auto", force_whisper, backend)
+        job_id = self.store.create(url, selected_model, selected_language, use_subtitles and backend == "auto", force_whisper, selected_backend)
         return {"job_id": job_id, "state": "queued", "link": f"/jobs/{job_id}"}
 
     def run_forever(self) -> None:
@@ -160,6 +163,8 @@ class JobManager:
                     return
             self._check_limits(job_id, deadline)
             backend = "azure" if job["backend"] == "azure" else "whisper"
+            if backend == "azure" and not self.settings.azure_key:
+                raise ValueError("Azure Speech requires MAI_TRANSCRIBE_API_KEY")
             temporary = self._download_audio(job_id, job["url"], deadline, "mp3" if backend == "azure" else "wav")
             self.store.update(job_id, state="transcribing", progress=0.34)
             self._check_limits(job_id, deadline)

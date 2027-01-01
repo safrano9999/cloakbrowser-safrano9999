@@ -28,6 +28,8 @@ AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3
 CLOAK_MEDIATRANSCRIPT_ENABLED=true
 MEDIATRANSCRIPT_MODEL=small
 MEDIATRANSCRIPT_LANGUAGE=auto
+#choices: azure whisper
+MEDIATRANSCRIPT_AUTO_BACKEND=azure
 # Ordered subtitle language codes for automatic selection.
 MEDIATRANSCRIPT_SUBTITLE_LANGUAGES=de,en
 #choices: none librewolf chromium

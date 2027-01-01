@@ -42,7 +42,7 @@ class AzureTests(unittest.TestCase):
             root = Path(directory)
             store = JobStore(root / "jobs.db", root)
             store.migrate()
-            settings = SimpleNamespace(azure_key="", azure_model="MAI-Transcribe-2",
+            settings = SimpleNamespace(auto_backend="azure", azure_key="", azure_model="MAI-Transcribe-2",
                                        model="small", language="auto", use_subtitles_first=True)
             manager = JobManager(store, settings)
             with patch("mediatranscript.pipeline.validate_url"):
@@ -51,6 +51,9 @@ class AzureTests(unittest.TestCase):
                     manager.start(url, None, "de", None, False, "azure")
                 normal = manager.start(url, None, "de", None, False)
                 self.assertTrue(store.get(normal["job_id"])["use_subtitles_first"])
+                self.assertEqual(store.get(normal["job_id"])["backend"], "azure")
+                local = manager.start(url, None, "de", None, True)
+                self.assertEqual(store.get(local["job_id"])["model"], "small")
                 settings.azure_key = "test-key"
                 selected = manager.start(url, None, "de", None, False, "azure")
                 key = selected["job_id"]

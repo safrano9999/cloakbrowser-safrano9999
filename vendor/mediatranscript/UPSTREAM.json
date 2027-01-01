@@ -1,21 +1,21 @@
 {
   "repository": "https://github.com/safrano9999/mediatranscript",
-  "commit": "e901b5361c41308d77bde8e8890affc6849dd070",
+  "commit": "cb2b4ce581451be8097bf35ec1d037fc6372bc01",
   "files": {
-    "README.md": "9681d22961e9dcc7536b4d171b12f3bb2e23520a15fb03741d3361f65fbba107",
+    "README.md": "40a48496cde6df2316b8c5c651bf087907d580297fe5dc9f2e6c05a60e396b02",
     "pyproject.toml": "6e9ca84207c665d75a7c7f3f50e2480fc09be0bb3e5aa23ac53a35e5fd4cb134",
     "src/mediatranscript/__init__.py": "dceab94b446c670905ca37bc7cedf204e745264189b0f9c2102b5ca9aaaa17bf",
     "src/mediatranscript/__main__.py": "aacea4378ad7817cadcd5968f670de0bcb66e5d6823fcc4f2f6961500073ba23",
-    "src/mediatranscript/config.py": "4df304c5d4c33c86fa8749d8ddc5713b487b3e3ba11e34cb130081e0e98e19fa",
+    "src/mediatranscript/config.py": "9d984e15e2a643a83f6f42079cc3fb70837a97c41b19dbde890b7873cf55f855",
     "src/mediatranscript/db.py": "f7c9ab2a894a1358d4861f7fab50f80daa3813aa749868f5d64123ba7111c11e",
     "src/mediatranscript/main.py": "3748a2f59fe901a0db046d2663790bad2f21ca11e23f1de3438923e1fdc928b9",
-    "src/mediatranscript/pipeline.py": "1f893ca33a29c46be84f910b977f74f88313cf0bb81adc0eddd3b9294ee63ced",
+    "src/mediatranscript/pipeline.py": "959b00ed32589d2f08d814aad202be681215d4a624458bf503d08c2e75136944",
     "src/mediatranscript/server.py": "b09317b10719654e0bb5d392fad65aa68e5430cacc61c53d07f0909a9f4bbc61",
     "src/mediatranscript/subtitles.py": "c4cbf9c50f6a7e7826e76827504e94e01b1f1cbd0e54886e1babc6f3b8b50292",
     "tests/test_config.py": "9e0aab5c4a1df89bbf470ff2ca8fe98b2873f9ff20cda63718f331e3e8895ac0",
-    "tests/test_pipeline.py": "1650e91800a4b099e3e183e4e942ce3e8d189e67269f0d85c9d39164bd100d9c",
+    "tests/test_pipeline.py": "b7901d0a6b74a5f7852d82e03d863d6744e6fe65f7002246e3725fc8b6ae90b1",
     "tests/test_subtitles.py": "3aa33733ec752744c624a5da0baf6329096dd03908ebfc687517ebff4646cb4c",
     "src/mediatranscript/azure.py": "d68f5336a8e5f9cf7fcb56bf494a46e94e9fea87931c465b8480e8202222861b",
-    "tests/test_azure.py": "9033269b994992479c4d28b344741236648c9c4edc569822207a3f0ba05af9f9"
+    "tests/test_azure.py": "f988fe6dbd998a6c6560d3666ec3b7e254edac79a3bae34e359f7b8fe075dfe2"
   }
 }

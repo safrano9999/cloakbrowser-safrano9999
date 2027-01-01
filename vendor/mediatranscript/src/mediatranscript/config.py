@@ -62,6 +62,7 @@ class Settings:
     subtitle_languages: tuple[str, ...]
     cookie_browser: str
     cookie_profile: str
+    auto_backend: str
     azure_key: str = field(repr=False)
     azure_region: str
     azure_model: str
@@ -101,6 +102,7 @@ class Settings:
             model_dir=model_dir,
             db_backend=db_backend,
             db_path=db_path,
+            auto_backend=_value("AUTO_BACKEND", "whisper").strip().lower(),
             azure_key=os.getenv("MAI_TRANSCRIBE_API_KEY", "").strip(),
             azure_region=os.getenv("MAI_TRANSCRIBE_REGION", "northeurope").strip(),
             azure_model=os.getenv("MAI_TRANSCRIBE_MODEL", "MAI-Transcribe-2"),
@@ -108,6 +110,8 @@ class Settings:
             azure_max_bytes=int(os.getenv("MAI_TRANSCRIBE_MAX_FILE_SIZE", "26214400")),
             log_level=_value("LOG_LEVEL", "INFO").upper(),
         )
+        if settings.auto_backend not in {"azure", "whisper"}:
+            raise ValueError("MEDIATRANSCRIPT_AUTO_BACKEND must be azure or whisper")
         if settings.cookie_browser not in {"none", "librewolf", "chromium"}:
             raise ValueError("MEDIATRANSCRIPT_COOKIE_BROWSER must be none, librewolf, or chromium")
         if settings.cookie_browser != "none" and not Path(settings.cookie_profile).is_absolute():

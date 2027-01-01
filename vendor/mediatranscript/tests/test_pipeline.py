@@ -54,7 +54,7 @@ class PipelineTests(unittest.TestCase):
             root = Path(directory)
             store = JobStore(root / "jobs.db", root)
             store.migrate()
-            settings = SimpleNamespace(model="small", language="auto", use_subtitles_first=True, workers=1)
+            settings = SimpleNamespace(auto_backend="whisper", model="small", language="auto", use_subtitles_first=True, workers=1)
             manager = JobManager(store, settings)
             with patch("mediatranscript.pipeline.validate_url"):
                 result = manager.start("https://example.com/video", None, None, None, False)
