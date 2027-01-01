@@ -50,6 +50,7 @@ CLOAK_DEFAULT_PROFILE=
 
 # Optional Azure Speech backend, selected per MCP job with backend=azure.
 MAI_TRANSCRIBE_REGION=northeurope
+# Use standard for regional Azure Speech fast transcription.
 MAI_TRANSCRIBE_MODEL=MAI-Transcribe-2
 MAI_TRANSCRIBE_API_VERSION=2025-10-15
 MAI_TRANSCRIBE_MAX_FILE_SIZE=26214400

@@ -15,11 +15,17 @@ def transcribe(audio: Path, settings: Settings, model: str, language: str, timeo
         raise ValueError("Configure the Azure Speech resource key and region")
     if audio.stat().st_size > settings.azure_max_bytes:
         raise ValueError("Encoded audio exceeds MAI_TRANSCRIBE_MAX_FILE_SIZE")
-    definition = {
-        "enhancedMode": {"enabled": True, "model": model, "modelOptions": {"timestamps": "segment"}},
-    }
+    definition = {}
+    if model != "standard":
+        definition["enhancedMode"] = {"enabled": True, "model": model, "modelOptions": {"timestamps": "segment"}}
     if language.lower() != "auto":
-        definition["locales"] = [language.lower().replace("_", "-").split("-")[0]]
+        locale = language.replace("_", "-")
+        if model == "standard":
+            if locale.lower() == "de":
+                locale = "de-DE"
+            definition["locales"] = [locale]
+        else:
+            definition["locales"] = [locale.lower().split("-")[0]]
     boundary = uuid.uuid4().hex
     header = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="definition"\r\n'
