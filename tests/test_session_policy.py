@@ -220,7 +220,7 @@ def test_read_only_client_can_close_viewed_browser_without_grant(stub, monkeypat
         await bridge.call_tool("browser_close", {"session_id": "direct", "engine": engine})
         assert runtime.closed and not state.runtimes and not bridge.profile_owners
         assert not bridge.control.access
-        assert [name for _, name, _ in stub.calls] == ["browser_navigate", "browser_close"]
+        assert [name for _, name, _ in stub.calls] == ["browser_navigate"]
         await bridge.close()
     asyncio.run(run())
 

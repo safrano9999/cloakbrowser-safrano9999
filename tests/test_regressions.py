@@ -49,6 +49,9 @@ class StubRuntime:
         error = self.definition.name == "latest" and self.error_result
         return CallToolResult(content=[TextContent(type="text", text="session limit" if error else str(self.profile))], is_error=error)
 
+    def request_stop(self):
+        self.stopping = True
+
     async def close(self):
         self.closed = True
 

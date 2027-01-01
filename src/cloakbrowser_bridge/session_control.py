@@ -113,7 +113,7 @@ class SessionControl:
                              if entry[0].runtimes.get(entry[1]) is entry[2] and not entry[0].closed]}
 
     def authorize(self, client, state, engine, runtime, name, args):
-        if name == "browser_close" or read_operation(name, args):
+        if read_operation(name, args):
             return
         if client.startswith("request:"):
             raise SessionError("Writing requires a stateful MCP connection; a request ID cannot identify an approved client")

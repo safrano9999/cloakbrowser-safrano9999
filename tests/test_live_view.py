@@ -100,12 +100,17 @@ def test_overview_and_red_close_are_exactly_scoped(tmp_path):
     asyncio.run(run())
 
 
-def test_close_survives_client_disconnect_and_reserves_profile_until_finished(tmp_path):
+@pytest.mark.parametrize("interface", ["live_view", "mcp"])
+def test_close_survives_client_disconnect_and_reserves_profile_until_finished(tmp_path, interface):
     async def run():
         bridge = BridgeState()
         runtime = owned(bridge, tmp_path, "A", "latest")
         runtime.finish.clear()
-        operation = asyncio.create_task(bridge.release_live_view(runtime.live_view.id))
+        if interface == "mcp":
+            close = bridge.release_named_session("A", "latest")
+        else:
+            close = bridge.release_live_view(runtime.live_view.id)
+        operation = asyncio.create_task(close)
         await runtime.stopping.wait()
         assert runtime.profile in bridge.profile_owners
         assert runtime.live_view.id in bridge.live_view.desktops
@@ -114,7 +119,7 @@ def test_close_survives_client_disconnect_and_reserves_profile_until_finished(tm
             await operation
         assert not runtime.closed
         runtime.finish.set()
-        await asyncio.gather(*list(bridge._view_closures))
+        await asyncio.gather(*list(bridge._runtime_closures))
         assert runtime.closed and not bridge.profile_owners
         assert runtime.live_view.id not in bridge.live_view.desktops
         await bridge.close()

@@ -166,7 +166,7 @@ class BridgeState:
         self._janitor_task: asyncio.Task[None] | None = None
         self._closed = False
         self.live_view = LiveViewManager(self)
-        self._view_closures: set[asyncio.Task] = set()
+        self._runtime_closures: set[asyncio.Task] = set()
         self.memory = MemoryClient(
             socket_path=os.getenv("AGI_MEMORY_SOCKET", "/data/claude-memory/memory.sock"),
             database=os.getenv("AGI_MEMORY_DB", "/data/claude-memory/memory.sqlite3"),
@@ -193,7 +193,7 @@ class BridgeState:
                 await self.release_session(key)
         finally:
             try:
-                await asyncio.gather(*self._view_closures, return_exceptions=True)
+                await asyncio.gather(*self._runtime_closures, return_exceptions=True)
                 await self.live_view.close()
             finally:
                 try:
@@ -443,6 +443,17 @@ class BridgeState:
                 if key.startswith("request:"):
                     raise BridgeToolError("This transport has no stable MCP session. Pass session_id to reuse a browser, or negotiate a stateful MCP connection; no browser was created.")
                 state = await self._session(key)
+        if name == "browser_close":
+            engine = requested or state.selected_engine or self.config.default_engine
+            runtime = expected_runtime or state.runtimes.get(engine)
+            if runtime is None:
+                raise BridgeToolError("No active browser to close on this engine")
+            if not await self._close_runtime(state, engine, runtime):
+                raise BridgeToolError("Selected browser was closed; select a session again")
+            audit("tool_complete", client_id=key, session_id=state.key, engine=engine, tool=name, error=False)
+            return ToolResult(content=[TextContent(type="text", text="Browser session closed.")],
+                              meta={"cloakbrowser": {"actual_engine": engine, "session_id": state.key,
+                                                     "browser_session_id": state.key}})
         async with state.lock:
             if state.closed:
                 raise BridgeToolError("This MCP session has been released")
@@ -454,8 +465,6 @@ class BridgeState:
             try:
                 actual = requested or state.selected_engine or self.config.default_engine
                 runtime = state.runtimes.get(actual)
-                if name == "browser_close" and runtime is None:
-                    raise BridgeToolError("No active browser to close on this engine")
                 if runtime is not None:
                     self.control.authorize(key, state, actual, runtime, name, args)
                 audit("tool_route", client_id=key, session_id=state.key, engine=actual, tool=name)
@@ -563,8 +572,6 @@ class BridgeState:
             return self._notice(result, EngineStartError("latest", "Upstream reported a capacity error; see original result", capacity=True), actual_engine, dispatched=True)
         state.selected_engine = actual_engine
         state.last_used = time.monotonic()
-        if name == "browser_close" and not result.is_error:
-            await self._release_engine_locked(state, actual_engine)
         if startup_block is not None:
             result = self._notice(result, startup_block, actual_engine, dispatched=False)
         return result
@@ -614,25 +621,29 @@ class BridgeState:
         if desktop is None:
             return False
 
+        state = self.sessions.get(desktop.session_id)
+        if state is None:
+            return False
+        runtime = state.runtimes.get(desktop.engine)
+        if runtime is None or getattr(runtime, "live_view", None) is not desktop:
+            return False
+        return await self._close_runtime(state, desktop.engine, runtime)
+
+    async def _close_runtime(self, state: SessionState, engine: EngineName, runtime: EngineRuntime) -> bool:
+        """Stop the selected generation even during a browser call or client disconnect."""
         async def release() -> bool:
-            state = self.sessions.get(desktop.session_id)
-            if state is None:
+            if state.closed or state.runtimes.get(engine) is not runtime:
                 return False
-            runtime = state.runtimes.get(desktop.engine)
-            if runtime is None or getattr(runtime, "live_view", None) is not desktop:
-                return False
-            # Signal the exact captured owner before taking the session lock.
-            # This also interrupts an in-flight navigation holding that lock.
             runtime.request_stop()
             async with state.lock:
-                if state.runtimes.get(desktop.engine) is not runtime:
+                if state.closed or state.runtimes.get(engine) is not runtime:
                     return False
-                return await self._release_engine_locked(state, desktop.engine)
+                return await self._release_engine_locked(state, engine)
 
         task = asyncio.create_task(release())
-        self._view_closures.add(task)
+        self._runtime_closures.add(task)
         def finished(done: asyncio.Task) -> None:
-            self._view_closures.discard(done)
+            self._runtime_closures.discard(done)
             if not done.cancelled():
                 done.exception()
         task.add_done_callback(finished)
@@ -684,11 +695,10 @@ class BridgeState:
                 "engine": engine,
             }
         state, runtime = self.control.target(session_key, engine)
-        async with state.lock:
-            if state.closed or state.runtimes.get(engine) is not runtime:
-                raise BridgeToolError("Selected browser was closed; select a session again")
-            released = await self._release_engine_locked(state, engine)
-            audit("session_release", client_id=current_session_key(), session_id=session_key, engine=engine)
+        released = await self._close_runtime(state, engine, runtime)
+        if not released:
+            raise BridgeToolError("Selected browser was closed; select a session again")
+        audit("session_release", client_id=current_session_key(), session_id=session_key, engine=engine)
         return {
             "released": released,
             "session_id": session_key,
