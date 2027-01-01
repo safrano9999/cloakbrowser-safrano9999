@@ -79,7 +79,7 @@ def main() -> int:
         "AGI_read_notes",
         "AGI_search_notes",
         "AGI_delete_note",
-        "mediatranscript_start_transcription", "mediatranscript_get_status",
+        "mediatranscript_guide", "mediatranscript_start_transcription", "mediatranscript_get_status",
         "mediatranscript_get_metadata", "mediatranscript_get_transcript",
         "mediatranscript_get_summary", "mediatranscript_list_jobs",
         "mediatranscript_cancel_job", "mediatranscript_delete_job",

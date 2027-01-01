@@ -18,7 +18,7 @@ from .security import audit
 
 
 TOOL_NAMES = frozenset({
-    "start_transcription", "get_status", "get_metadata", "get_transcript",
+    "guide", "start_transcription", "get_status", "get_metadata", "get_transcript",
     "get_summary", "list_jobs", "cancel_job", "delete_job",
 })
 PREFIX = "mediatranscript_"

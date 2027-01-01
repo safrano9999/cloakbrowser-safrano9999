@@ -93,7 +93,10 @@ def main():
         listed = rpc(ENDPOINT, headers, 3, "tools/list", {})["result"]["tools"]
         names = [t["name"] for t in listed]
         assert len(names) == len(set(names))
-        assert len([n for n in names if n.startswith(PREFIX)]) == 8
+        media_names = [name for name in names if name.startswith(PREFIX)]
+        assert len(media_names) == 9
+        guide = rpc(ENDPOINT, headers, 30, "tools/call", {"name": PREFIX + "guide", "arguments": {}})["result"]
+        assert all(name in guide["content"][0]["text"] for name in media_names)
         blocked = rpc(ENDPOINT, headers, 4, "tools/call", {"name": PREFIX + "start_transcription", "arguments": {"url": "http://127.0.0.1/private"}})
         assert "error" in blocked or blocked["result"].get("isError"), blocked
         started = time.monotonic()
@@ -111,7 +114,7 @@ def main():
         assert call(headers, "get_metadata", job_id=identifier)["title"] == "Media acceptance"
         assert call(headers, "get_summary", job_id=identifier)["segment_count"] == 2
         assert any(j["id"] == identifier for j in call(headers, "list_jobs")["jobs"])
-        print("Media subtitles: eight merged tools, paging and client disconnect persistence verified", flush=True)
+        print("Media subtitles: nine merged tools, paging and client disconnect persistence verified", flush=True)
 
         worker = child_pid("worker")
         child_pid("stdio", kill=True)

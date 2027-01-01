@@ -104,20 +104,26 @@ The memory implementation is mirrored from `safrano9999/claude-memory-mcp` commi
 
 ## Integrated MediaTranscript
 
-The same `/mcp` endpoint also exposes the eight tools from
+The same `/mcp` endpoint also exposes the nine tools from
 [safrano9999/mediatranscript](https://github.com/safrano9999/mediatranscript),
 prefixed to keep the merged catalog unambiguous:
 
 | Tool | Purpose |
 | --- | --- |
+| `mediatranscript_guide` | Read the tool reference and worked examples |
 | `mediatranscript_start_transcription` | Queue a media URL and immediately return its `job_id` |
 | `mediatranscript_get_status` | Read progress, state and a reported job error |
 | `mediatranscript_get_metadata` | Read extracted source metadata |
-| `mediatranscript_get_transcript` | Read segment pages as text, SRT, VTT or JSON |
+| `mediatranscript_get_transcript` | Read the full transcript as text, SRT, VTT or JSON, or request a segment page |
 | `mediatranscript_get_summary` | Read metadata and a short transcript preview |
 | `mediatranscript_list_jobs` | List recent jobs |
 | `mediatranscript_cancel_job` | Request cancellation; poll until cancellation finishes |
 | `mediatranscript_delete_job` | Delete a finished job and its transcript |
+
+After a job finishes, call `mediatranscript_get_transcript` with `{"job_id":"JOB_ID"}`.
+The explicit equivalent is `{"job_id":"JOB_ID","full":true}`. For timestamped segments, add `"format":"json"`.
+An explicit `offset` or `limit` requests a page of up to 500 segments. The
+[MediaTranscript guide](vendor/mediatranscript/src/mediatranscript/guide.md) covers the entire workflow.
 
 These tools have no browser `engine` or `session_id` parameters. They use one
 private stdio endpoint and one persistent queue worker per bridge, independent
@@ -129,14 +135,14 @@ uncertain. Cancellation is cooperative, so an active extractor/model operation
 may need to finish before the job becomes `cancelled`.
 
 The image enables the integration by default. Set
-`CLOAK_MEDIATRANSCRIPT_ENABLED=false` to disable the processes and hide the eight
+`CLOAK_MEDIATRANSCRIPT_ENABLED=false` to disable the processes and hide the nine
 tools. No additional listening port, Supergateway process or bearer token is
 needed: access follows the existing bridge endpoint's deployment boundary.
 `/healthz` and `cloakbrowser_engines` include a `mediatranscript` health object;
 an enabled but unhealthy media backend makes readiness return HTTP 503.
 
 The upstream package is vendored unchanged at commit
-[`1ce2296`](https://github.com/safrano9999/mediatranscript/commit/1ce2296555e2caf5fea3749be076eb1d9dbef95d).
+[`ed93bc8`](https://github.com/safrano9999/mediatranscript/commit/ed93bc8a40639c44d7ae59564bb4d67558694248).
 `vendor/mediatranscript/UPSTREAM.json` records file hashes, checked in CI. Its
 Python 3.12 environment and pinned FastMCP 4.1.3 remain separate from the browser
 bridge. `media-constraints.txt` pins PyAV 18.0.0 because faster-whisper 1.2.1
@@ -235,7 +241,7 @@ python3 -m pytest
 Run the full source checks, image builds, browser/desktop checks and restart checks on GitHub-hosted Actions runners. The manual workflow in `.github/workflows/container-image.yml` supports `source_only=true` without image builds. Normal builds test both native architectures, both engine routes, real noVNC pixels, twenty successive calls, independent clients, read-only attach, UI approval/revocation, a real three-minute user wait and memory persistence after container restart. Acceptance uses a keyless latest engine; licensed provider-wide capacity is deployment-specific. `publish_image=false` still builds and tests an image, but does not publish it. Local image adoption remains a separate Smart1 operation.
 
 
-Media acceptance additionally runs the vendored upstream tests, checks native CPU inference support on both architectures, exercises all eight tools through the merged HTTP endpoint, and verifies client disconnects, internal endpoint/worker recovery, cancellation and container restart persistence. Extraction uses a deterministic runner-only media fixture; the Whisper fallback performs real CPU inference with a downloaded tiny model and generated speech. This does not test every external media provider supported by yt-dlp. The fixture is mounted only into disposable Actions containers and is not included in the image.
+Media acceptance additionally runs the vendored upstream tests, checks native CPU inference support on both architectures, exercises all nine tools through the merged HTTP endpoint, and verifies client disconnects, internal endpoint/worker recovery, cancellation and container restart persistence. Extraction uses a deterministic runner-only media fixture; the Whisper fallback performs real CPU inference with a downloaded tiny model and generated speech. This does not test every external media provider supported by yt-dlp. The fixture is mounted only into disposable Actions containers and is not included in the image.
 
 ## Subtitle languages and browser cookies
 

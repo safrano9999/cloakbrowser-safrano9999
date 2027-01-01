@@ -8,9 +8,16 @@
 
 Published images: `ghcr.io/safrano9999/mediatranscript:2026.11.1` and `ghcr.io/safrano9999/mediatranscript:latest`.
 
-The server is designed to run on the Oracle ARM64 host and on bare metal. A job returns immediately with a `job_id`; a persistent SQLite worker owns the queue independently of MCP sessions, so disconnecting a client does not cancel work. `get_status` reports progress and `get_transcript` reads the finished result in pages with text, SRT, VTT or JSON output.
+The server is designed to run on the Oracle ARM64 host and on bare metal. A job returns immediately with a `job_id`; a persistent SQLite worker owns the queue independently of MCP sessions, so disconnecting a client does not cancel work. `get_status` reports progress and `get_transcript` returns the whole result by default as text, SRT, VTT or JSON.
 
 The repository uses the hardlinked `config.sh` from `safrano9999/SCRIPTS` as its configuration source of truth. Run `./config.sh` to create generated environment and container files. `./setup.sh` then renders a bare-metal user service and prints the `ln -sfn` commands for either that service or the generated Quadlet. It does not pull images, build containers or start services.
+
+## Read a transcript
+
+Call `guide()` for the [complete tool reference and examples](src/mediatranscript/guide.md).
+Once `get_status` reports `done`, call `get_transcript(job_id="…")` for the full text in one response.
+The explicit equivalent is `get_transcript(job_id="…", full=true)`.
+For a smaller response, pass `limit=100` and use the returned `next_offset` for the next page.
 
 ## Local setup
 

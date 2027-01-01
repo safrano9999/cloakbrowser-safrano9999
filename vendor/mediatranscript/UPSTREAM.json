@@ -1,21 +1,23 @@
 {
   "repository": "https://github.com/safrano9999/mediatranscript",
-  "commit": "1ce2296555e2caf5fea3749be076eb1d9dbef95d",
+  "commit": "ed93bc8a40639c44d7ae59564bb4d67558694248",
   "files": {
-    "README.md": "40a48496cde6df2316b8c5c651bf087907d580297fe5dc9f2e6c05a60e396b02",
-    "pyproject.toml": "025ae82e9e59e5a73478a1e4855cc0729a43db0a9418458e49735dcdb5c0700a",
+    "README.md": "ab6e1426141fb0d4fa2ca2dd9f8612c0beaa3b15603b946ec3ab36ddd2938743",
+    "pyproject.toml": "1ead358087ff341d888930f75cf9aca5f7266361be11d77460f46c1ceb48d12a",
     "src/mediatranscript/__init__.py": "dceab94b446c670905ca37bc7cedf204e745264189b0f9c2102b5ca9aaaa17bf",
     "src/mediatranscript/__main__.py": "aacea4378ad7817cadcd5968f670de0bcb66e5d6823fcc4f2f6961500073ba23",
     "src/mediatranscript/config.py": "cbd235de5e3a1f10abbf795d9437f47e75b54b8192455e1c5ad33894822d7ba9",
     "src/mediatranscript/db.py": "e14424781139129eaa05e065419d1035e4494c5c6bd2f51bdd6f9ef735177e45",
     "src/mediatranscript/main.py": "3748a2f59fe901a0db046d2663790bad2f21ca11e23f1de3438923e1fdc928b9",
     "src/mediatranscript/pipeline.py": "77a5aafe9492e597c9a30a8d490b4ad840dfbfd7cecf3221890b63ac5a1291d1",
-    "src/mediatranscript/server.py": "b09317b10719654e0bb5d392fad65aa68e5430cacc61c53d07f0909a9f4bbc61",
+    "src/mediatranscript/server.py": "d0f9b6d822457e20198d913c9a106da4ab1daf2928b2b4a8a559e721b38163d1",
     "src/mediatranscript/subtitles.py": "c4cbf9c50f6a7e7826e76827504e94e01b1f1cbd0e54886e1babc6f3b8b50292",
     "tests/test_config.py": "9e0aab5c4a1df89bbf470ff2ca8fe98b2873f9ff20cda63718f331e3e8895ac0",
     "tests/test_pipeline.py": "2182c12f86d328563855fb1a5c5a05ceb11d4aecb20d1104fd5f7a9c5a202996",
     "tests/test_subtitles.py": "3aa33733ec752744c624a5da0baf6329096dd03908ebfc687517ebff4646cb4c",
     "src/mediatranscript/azure.py": "257704c669aefdbde57ddfd38f269af78e49548a267c8a6caba1a33be8d8c0e0",
-    "tests/test_azure.py": "e4ce1c9db47d2d3edd7623cba04d084002bad3c38fb69ce883a53722b09e92e6"
+    "tests/test_azure.py": "e4ce1c9db47d2d3edd7623cba04d084002bad3c38fb69ce883a53722b09e92e6",
+    "src/mediatranscript/guide.md": "24cd2db67a0cb61bc7edbeaa4ba3ac1ffb433f5e481afb806ff332744124ddc1",
+    "tests/test_transcript_tools.py": "26d015297a0598155fb78b69deb54c4d7ffc64f980834881250b0a8a6dd89666"
   }
 }
