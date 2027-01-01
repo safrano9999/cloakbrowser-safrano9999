@@ -113,14 +113,10 @@ class SessionControl:
                              if entry[0].runtimes.get(entry[1]) is entry[2] and not entry[0].closed]}
 
     def authorize(self, client, state, engine, runtime, name, args):
-        if read_operation(name, args):
+        if name == "browser_close" or read_operation(name, args):
             return
         if client.startswith("request:"):
             raise SessionError("Writing requires a stateful MCP connection; a request ID cannot identify an approved client")
-        # Only the creating MCP connection may end its own runtime without
-        # a write grant. An attachment, pin or supplied ID conveys no ownership.
-        if name == "browser_close" and client == state.key and state.runtimes.get(engine) is runtime:
-            return
         record = self.record(client, state, engine, runtime)
         desktop = getattr(runtime, "live_view", None)
         protected = getattr(runtime, "protected", False) or bool(desktop and desktop.ever_viewed)

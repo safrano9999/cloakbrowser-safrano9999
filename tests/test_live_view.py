@@ -87,7 +87,7 @@ def test_overview_and_red_close_are_exactly_scoped(tmp_path):
         assert (await http_request(app, "POST", {"confirm": True}, path=path))[0] == 403
         assert (await http_request(app, "POST", {"confirm": False}, HEADERS, path=path))[0] == 400
         assert not latest.stopping.is_set()
-        assert (await http_request(app, "POST", {"confirm": True}, HEADERS, path=path))[0] == 200
+        assert (await http_request(app, "POST", {}, HEADERS, path=path))[0] == 200
         assert latest.closed and latest.live_view.closed
         assert latest.profile not in bridge.profile_owners
         assert not legacy_a.closed and not legacy_b.closed

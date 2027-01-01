@@ -27,7 +27,7 @@
   article{border:1px solid #354057;border-radius:12px;background:#1a2435;padding:20px}.card-top{display:flex;align-items:center;gap:8px;margin-bottom:12px}.card-top .close{margin-left:auto}.badge{border-radius:6px;padding:5px 9px;background:#293d5e;font-weight:650}article a{display:block;padding:14px 0 0}
   #view-status{padding:12px 24px;background:#382d1b;color:#ffdfa6}iframe{border:0;display:block;width:100%;height:calc(100dvh - 72px)}#view-status:not([hidden])+iframe{height:calc(100dvh - 128px)}
   #feedback{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);max-width:90vw;border:1px solid #52617a;background:#1a2435;border-radius:8px;padding:12px 18px;z-index:5}
-  dialog{max-width:480px;border:1px solid #58677f;border-radius:12px;padding:25px;background:#1a2435}dialog::backdrop{background:#0009}dialog button{margin:8px 6px 0 0}#target{overflow-wrap:anywhere}#confirm-close{background:#9f3449;border-color:#cc6379}
+  dialog{max-width:480px;border:1px solid #58677f;border-radius:12px;padding:25px;background:#1a2435}dialog::backdrop{background:#0009}dialog button{margin:8px 6px 0 0}
   @media(max-width:650px){header{padding:12px;gap:10px}h1{display:none}#menu{position:fixed;right:12px;top:64px}.session-row{flex-wrap:wrap}.row-actions{margin-left:auto}main{padding:0 16px}#sessions{grid-template-columns:1fr}}
 </style>
 <header>
@@ -44,12 +44,11 @@
 <div id="view-status" role="status" hidden></div>
 <iframe id="viewer" title="Live view of the selected browser session" hidden allow="clipboard-read; clipboard-write"></iframe>
 <div id="feedback" role="status" aria-live="polite" hidden></div>
-<dialog id="confirm"><h2>End browser session?</h2><p id="target"></p><p>This closes only the selected session and its display. Unsaved input may be lost. Other sessions stay open.</p><p id="dialog-error" class="error" role="alert"></p><button id="confirm-close">End session</button><button id="cancel">Cancel</button></dialog>
 <dialog id="access-confirm"><h2>Allow this agent to change the page?</h2><p id="access-target"></p><p>This grants navigation, clicks, typing and other browser changes to this client for this session. Access ends when the MCP connection is deleted, the session ends, or you revoke it here.</p><p id="access-error" class="error" role="alert"></p><button id="approve-write">Allow writes</button><button id="cancel-write">Cancel</button></dialog>
 <script>
   const $=id=>document.getElementById(id);
   const fromPath=()=>location.pathname.startsWith('/view/')?location.pathname.split('/')[2]:null;
-  let selected=fromPath(),entries=[],current=null,pending=null,busy=false,refreshing=false,loadedId=null,feedbackTimer;
+  let selected=fromPath(),entries=[],current=null,busy=false,refreshing=false,loadedId=null,feedbackTimer;
   const rows=new Map();
   let pendingAccess=null;
   const statusLabels={open:'Browser window open',minimized:'Browser window minimized',no_window:'No browser window',unknown:'Browser status unavailable',display_unavailable:'Display unavailable'};
@@ -58,11 +57,10 @@
   function relative(value){if(!value)return 'Not used yet';const seconds=Math.max(0,Math.floor((Date.now()-new Date(value))/1000));return seconds<60?'just now':seconds<3600?`${Math.floor(seconds/60)} min ago`:seconds<86400?`${Math.floor(seconds/3600)} hr ago`:`${Math.floor(seconds/86400)} days ago`;}
   function details(session){return [session.title||status(session),`Created: ${absolute(session.created_at)}`,`Last MCP use: ${relative(session.last_used_at)} · ${absolute(session.last_used_at)}`,`${status(session)} · ${session.viewers||0} live viewer(s)`,`Session: ${session.session_id}`];}
   function feedback(text,error=false){clearTimeout(feedbackTimer);$('feedback').textContent=text;$('feedback').className=error?'error':'';$('feedback').hidden=false;feedbackTimer=setTimeout(()=>{$('feedback').hidden=true;},7000);}
-  function ask(session){if(busy)return;pending=session;$('dialog-error').textContent='';$('target').textContent=`${session.label} · ${session.title||status(session)} · Session ${session.session_id}`;$('confirm').showModal();}
   function choose(session){selected=session.id;history.pushState(null,'',session.url);$('picker').open=false;render();$('picker-label').focus();}
   async function post(session,action,body){const response=await fetch(`/api/sessions/${encodeURIComponent(session.id)}/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-Cloak-Live-View':'1'},body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw new Error(result.error||(response.status===404?'This session is no longer active.':'The operation failed.'));return result;}
   async function pin(session){if(busy)return;busy=true;try{await post(session,'pin',{pin:!session.pinned});feedback(session.pinned?'Session unpinned.':'Pinned for new MCP connections using '+session.label+'.');await refresh();}catch(error){feedback(error.message,true);}finally{busy=false;}}
-  function closeButton(session){const button=document.createElement('button');button.className='close';button.textContent='×';button.title='End this browser session';button.setAttribute('aria-label',`End session ${session.session_id} (${session.label})`);button.onclick=()=>ask(entries.find(item=>item.id===session.id)||session);return button;}
+  function closeButton(session){const button=document.createElement('button');button.className='close';button.textContent='×';button.title='End this browser session';button.setAttribute('aria-label',`End session ${session.session_id} (${session.label})`);button.onclick=()=>closeSession(session);return button;}
   function fillDetails(element,session){element.replaceChildren(...details(session).map((text,index)=>{const span=document.createElement('span');span.className='detail'+(index===0?' title':'');span.textContent=text;return span;}));}
   function operatorControls(element,session){
     const data=JSON.stringify([session.write_requests||[],session.user_waits||[]]);if(element.dataset.state===data)return;element.dataset.state=data;element.replaceChildren();
@@ -116,14 +114,23 @@
       top.className='card-top';badge.className='badge';badge.textContent=session.label+(session.pinned?' · Pinned for MCP':'');top.append(badge,closeButton(session));fillDetails(info,session);link.href=session.url;link.textContent='Open live view →';link.onclick=event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();choose(session);}};card.append(top,info,link);$('sessions').append(card);
     }
   }
-  $('view-close').onclick=()=>{if(current)ask(current);};$('cancel').onclick=()=>{$('confirm').close();pending=null;};
-  $('confirm').addEventListener('cancel',event=>{if(busy)event.preventDefault();else pending=null;});
-  $('confirm-close').onclick=async()=>{
-    if(!pending||busy)return;const target=pending;busy=true;$('confirm-close').disabled=true;$('cancel').disabled=true;$('confirm-close').textContent='Ending …';
-    try{const result=await post(target,'close',{confirm:true});if(result.released!==true)throw new Error('The session could not be fully closed.');$('confirm').close();pending=null;entries=entries.filter(s=>s.id!==target.id);render();feedback(`Session ${target.session_id.slice(0,12)} closed.`);await refresh();}
-    catch(error){$('dialog-error').textContent=error.message;}
-    finally{busy=false;$('confirm-close').disabled=false;$('cancel').disabled=false;$('confirm-close').textContent='End session';}
-  };
+  $('view-close').onclick=()=>{if(current)closeSession(current);};
+  async function closeSession(target) {
+    if (busy) return;
+    busy = true;
+    try {
+      const result = await post(target, 'close', {});
+      if (result.released !== true) throw new Error('The session could not be fully closed.');
+      entries = entries.filter(session => session.id !== target.id);
+      render();
+      feedback(`Session ${target.session_id.slice(0,12)} closed.`);
+      await refresh();
+    } catch (error) {
+      feedback(error.message, true);
+    } finally {
+      busy = false;
+    }
+  }
   document.addEventListener('click',event=>{if(!$('picker').contains(event.target))$('picker').open=false;});
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('picker').open){$('picker').open=false;$('picker-label').focus();}});
   window.addEventListener('popstate',()=>{selected=fromPath();render();});

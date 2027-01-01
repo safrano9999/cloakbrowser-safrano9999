@@ -140,9 +140,6 @@ def main():
                 view_b.locator("#viewer").evaluate("frame => frame.contentWindow.retained = 'still connected'")
                 view_b.locator("#picker-label").click()
                 view_b.locator(f'[data-view-id="{first["id"]}"] .close').click()
-                expect(view_b.locator("#confirm")).to_be_visible()
-                expect(view_b.locator("#target")).to_contain_text(first["session_id"])
-                view_b.locator("#confirm-close").click()
                 expect(view_a.locator("#notice")).to_contain_text("ended", timeout=30000)
                 assert view_b.locator("#viewer").evaluate("frame => frame.contentWindow.retained") == "still connected"
                 remaining = sessions()

@@ -97,8 +97,10 @@ def test_creator_is_protected_after_live_view_and_foreign_attach_is_always_prote
         runtime.protected = True
         with pytest.raises(BridgeToolError):
             await bridge.call_tool("browser_navigate", {})
-        with pytest.raises(BridgeToolError):
-            await bridge.release_named_session("direct", "latest", True)
+        monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "request:other")
+        assert not (await bridge.release_named_session("direct", "latest", confirm=False))["released"]
+        assert (await bridge.release_named_session("direct", "latest"))["released"]
+        assert runtime.closed
         await bridge.close()
     asyncio.run(run())
 
@@ -204,7 +206,7 @@ def test_metadata_and_redaction_reach_serialized_mcp_result():
 
 
 @pytest.mark.parametrize("engine", ["latest", "146"])
-def test_only_creator_can_close_viewed_browser_without_grant(stub, monkeypatch, engine):
+def test_read_only_client_can_close_viewed_browser_without_grant(stub, monkeypatch, engine):
     async def run():
         bridge = seeded_bridge()
         await bridge.call_tool("browser_navigate", {"engine": engine})
@@ -213,11 +215,6 @@ def test_only_creator_can_close_viewed_browser_without_grant(stub, monkeypatch, 
         runtime.protected = True
         await bridge.control.attach("foreign", "direct", engine)
         monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "foreign")
-        for args in ({}, {"session_id": "direct"}, {"browser_session_id": "direct"}):
-            with pytest.raises(BridgeToolError, match="read-only"):
-                await bridge.call_tool("browser_close", args)
-        monkeypatch.setattr("cloakbrowser_bridge.bridge.current_session_key", lambda: "direct")
-        await bridge.control.attach("direct", "direct", engine)
         with pytest.raises(BridgeToolError, match="read-only"):
             await bridge.call_tool("browser_tabs", {"action": "close"})
         await bridge.call_tool("browser_close", {"session_id": "direct", "engine": engine})

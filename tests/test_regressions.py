@@ -64,7 +64,7 @@ def stub(monkeypatch):
     return StubRuntime
 
 
-def test_start_failure_falls_back_once_and_returns_release_question(stub, monkeypatch):
+def test_start_failure_falls_back_once_and_reports_targeted_release(stub, monkeypatch):
     monkeypatch.setattr(stub, "start_error", True)
 
     async def run():
@@ -72,8 +72,8 @@ def test_start_failure_falls_back_once_and_returns_release_question(stub, monkey
         result = await bridge.call_tool("browser_click", {})
         assert [x[0] for x in stub.calls] == ["146"]
         notice = result.meta["cloakbrowser"]
-        assert notice["release_requires_approval"] and not notice["replayed"]
-        assert "May I release" in notice["message"]
+        assert not notice["release_requires_approval"] and not notice["replayed"]
+        assert "cloakbrowser_release" in notice["message"]
         assert "fallback-" in str(stub.calls[0][2])
         await bridge.close()
 
@@ -93,7 +93,7 @@ def test_failed_fallback_still_reports_original_blockage(stub, monkeypatch):
         result = await bridge.call_tool("browser_click", {})
         assert result.is_error
         assert "legacy unavailable" in result.content[0].text
-        assert "May I release" in result.meta["cloakbrowser"]["message"]
+        assert "cloakbrowser_release" in result.meta["cloakbrowser"]["message"]
         await bridge.close()
 
     asyncio.run(run())

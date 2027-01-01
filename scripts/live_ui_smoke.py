@@ -50,7 +50,7 @@ def main():
             elif not entry:
                 self.reply('{"error":"Session is no longer active"}', code=404)
             elif self.path.endswith("/close"):
-                assert body == {"confirm": True}
+                assert body == {}
                 entries.remove(entry)
                 self.reply('{"released":true}')
             elif "/write/" in self.path:
@@ -95,19 +95,13 @@ def main():
             expect(row2.locator(".close")).to_be_focused()
             expect(page.locator("#picker")).to_have_attribute("open", "")
             row2.locator(".close").click()
-            expect(page.locator("#target")).to_contain_text("session-2")
-            page.locator("#cancel").click()
-            assert not calls
-            page.locator("#picker-label").click()
-            row2.locator(".close").click()
-            page.locator("#confirm-close").click()
             expect(row2).to_have_count(0)
-            assert calls == [("/api/sessions/view-2/close", {"confirm": True})]
+            assert calls == [("/api/sessions/view-2/close", {})]
             assert page.url == base + "/view/view-1"
             assert page.locator("#viewer").get_attribute("src") == original_src
             expect(frame.locator("body")).to_have_attribute("data-retained", "yes")
-            # Pinning is explicit and separate from opening a live view.
-            page.locator("#picker-label").click()
+            # The picker stays open after closing a different session.
+            expect(page.locator("#picker")).to_have_attribute("open", "")
             row3 = page.locator('[data-view-id="view-3"]')
             row3.locator(".pin").click()
             expect(row3.locator(".pin")).to_have_attribute("aria-pressed", "true")
@@ -140,11 +134,9 @@ def main():
             failures.add("view-1")
             page.locator("#picker-label").click()
             page.locator('[data-view-id="view-1"] .close').click()
-            page.locator("#confirm-close").click()
-            expect(page.locator("#dialog-error")).to_contain_text("shutdown did not complete")
-            expect(page.locator("#confirm")).to_be_visible()
-            expect(page.locator("#target")).to_contain_text("session-1")
-            page.locator("#cancel").click()
+            expect(page.locator("#feedback")).to_contain_text("shutdown did not complete")
+            expect(page.locator('[data-view-id="view-1"] .close')).to_be_visible()
+            page.keyboard.press("Escape")
             # Empty desktops are labelled; refreshing never touches the browser.
             entries[-1]["browser_status"] = "no_window"
             page.evaluate("refresh()")

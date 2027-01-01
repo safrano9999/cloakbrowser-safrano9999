@@ -159,10 +159,9 @@ def main():
                     agent = initialize_session("after-disconnect")
                     denied(agent, "browser_navigate", session_id=sid, engine=engine, url=url_a)
                     assert "Session B" in json.dumps(call(agent, "browser_snapshot", session_id=sid, engine=engine))
-                    denied(agent, "browser_close", session_id=sid, engine=engine)
-                    call(owner, "browser_close", session_id=sid, engine=engine)
+                    call(agent, "cloakbrowser_release" if engine == "latest" else "browser_close", session_id=sid, engine=engine)
                     assert not data(call(owner, "cloakbrowser_engines"))["known_sessions"]
-                    print(f"{engine}: owner close, persistence, 20 calls, isolation, read-only attach, UI grant and disconnect protection verified")
+                    print(f"{engine}: cross-client close, persistence, 20 calls, isolation, read-only attach, UI grant and disconnect protection verified")
                 finally:
                     page.close()
                     for entry in sessions():

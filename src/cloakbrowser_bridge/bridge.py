@@ -381,9 +381,8 @@ class BridgeState:
         if error.engine == "latest" and error.capacity:
             return (
                 f"Observed blockage: {error}. The latest CloakBrowser session is occupied or rejected this launch "
-                "because of a license/session-capacity condition. May I release the "
-                "identified blocking session (identify it with cloakbrowser_engines first if unknown)? "
-                "Releasing it could interrupt its browser. "
+                "because of a license/session-capacity condition. Use cloakbrowser_sessions to identify "
+                "a bridge-owned runtime and cloakbrowser_release(session_id, engine) to close it. "
                 "Meanwhile, continue independent work on engine 146 in a separate profile. "
                 "The bridge has left the blocked session and profile untouched."
             )
@@ -508,7 +507,7 @@ class BridgeState:
         result.content.append(TextContent(type="text", text=message))
         result.meta = {**(result.meta or {}), "cloakbrowser": {
             "actual_engine": actual_engine, "blocked_engine": error.engine,
-            "blocking_session": error.blocker, "release_requires_approval": True,
+            "blocking_session": error.blocker, "release_requires_approval": False,
             "replayed": False, "message": message,
         }}
         return result
@@ -544,7 +543,7 @@ class BridgeState:
             result = _tool_result(await runtime.call(name, args))
         except Exception as exc:
             if startup_block is not None:
-                # Preserve the release question even if the fallback itself fails.
+                # Preserve the capacity notice even if the fallback itself fails.
                 return self._notice(
                     ToolResult(content=[TextContent(type="text", text=str(exc))], is_error=True),
                     startup_block, actual_engine, dispatched=True,
@@ -675,12 +674,12 @@ class BridgeState:
         return True
 
     async def release_named_session(
-        self, session_key: str, engine: EngineName, confirm: bool
+        self, session_key: str, engine: EngineName, confirm: bool = True
     ) -> dict[str, Any]:
         if not confirm:
             return {
                 "released": False,
-                "reason": "Set confirm=true after verifying the exact session and engine.",
+                "reason": "Release skipped because confirm=false was supplied.",
                 "session_id": session_key,
                 "engine": engine,
             }
@@ -688,8 +687,8 @@ class BridgeState:
         async with state.lock:
             if state.closed or state.runtimes.get(engine) is not runtime:
                 raise BridgeToolError("Selected browser was closed; select a session again")
-            self.control.authorize(current_session_key(), state, engine, runtime, "cloakbrowser_release", {})
             released = await self._release_engine_locked(state, engine)
+            audit("session_release", client_id=current_session_key(), session_id=session_key, engine=engine)
         return {
             "released": released,
             "session_id": session_key,
@@ -750,11 +749,10 @@ class BridgeState:
             "legacy binary and its own cache/profile boundary; it is older and may be "
             "less effective against current detection.\n\n"
             "If latest is occupied, busy, or reports a license/session-capacity error, "
-            "identify the affected engine/session and ask whether the specific blocking "
-            "session should be released. Do not kill it or remove its profile lock while "
-            "waiting. Continue independent work immediately on 146 with a separate usable "
-            "profile. Approval releases only a bridge-owned target; it does not forcibly "
-            "clear an unknown provider-side seat. Automatic fallback is configurable and "
+            "identify the affected session with cloakbrowser_sessions. Any client can release "
+            "that bridge-owned runtime using cloakbrowser_release(session_id, engine). "
+            "Continue independent work on 146 with a separate profile. A provider-side seat "
+            "outside the bridge follows the provider's expiry policy. Automatic fallback is configurable and "
             "never replays a side-effecting call after an uncertain upstream result.\n\n"
             "Reuse an existing browser with browser_session_id from cloakbrowser_engines; "
             "the id survives MCP reconnects. cloakbrowser_select_session pins or unpins an "
@@ -764,10 +762,9 @@ class BridgeState:
             "only changes the view; use its Pin for MCP control to change the shared default. "
             "Unknown targets fail without opening a replacement. Do not create new sessions "
             "for each call. Read _meta.cloakbrowser.browser_session_id to retain the actual target.\n\n"
-            "Before disconnecting, call browser_close(session_id=..., engine=...) on the same "
-            "stateful MCP connection that opened the browser. Use the actual engine and session_id "
-            "from the tool result. The creator can always close its own browser, even after Live View "
-            "or a read-only attach. This frees that engine only. Other clients need operator approval. "
+            "To end a session, call cloakbrowser_release(session_id=..., engine=...) or "
+            "browser_close(session_id=..., engine=...). Any client can close the selected runtime "
+            "immediately, including after reconnecting or viewing it in Live View. "
             "HTTP session deletion "
             "normally leaves browsers open (unless CLOAK_RELEASE_ON_MCP_DELETE=true). "
             "Only confirmed-empty sessions without open tabs, active locks, pins, pending "
@@ -793,7 +790,7 @@ class BridgeState:
             "are answered from tab metadata, not executed. Arbitrary JavaScript needs write access. "
             "After noVNC viewing, other writes still require operator approval "
             "even for its creator. Request cloakbrowser_attach(read_only=false); the user approves "
-            "that client in the session dropdown. A tool's confirm=true cannot grant write access. "
+            "that client in the session dropdown. "
             "cloakbrowser_wait_for_user returns within 40 seconds; repeat its wait_id while pending "
             "until the user clicks I'm done. Unsafe code tools require CLOAK_ALLOW_UNSAFE_CODE=true "
             "(off by default) and every attempt is audited without code, arguments or credentials. "

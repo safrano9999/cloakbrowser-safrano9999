@@ -391,13 +391,13 @@ class LiveViewManager:
 
         async def close_session(request: Request):
             if not self.same_origin(request) or request.headers.get("x-cloak-live-view") != "1":
-                return JSONResponse({"error": "Same-origin confirmation required"}, status_code=403)
+                return JSONResponse({"error": "Same-origin session request required"}, status_code=403)
             try:
-                confirmed = (await request.json()).get("confirm") is True
+                body = await request.json() if await request.body() else {}
+                if body.get("confirm", True) is not True:
+                    return JSONResponse({"error": "Session close was declined"}, status_code=400)
             except (ValueError, AttributeError):
-                confirmed = False
-            if not confirmed:
-                return JSONResponse({"error": "Explicit confirmation required"}, status_code=400)
+                return JSONResponse({"error": "Invalid session close request"}, status_code=400)
             try:
                 released = await self.bridge.release_live_view(request.path_params["view_id"])
             except Exception:
