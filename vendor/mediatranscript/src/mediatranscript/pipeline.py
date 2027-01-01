@@ -41,7 +41,17 @@ def validate_url(url: str) -> None:
             raise ValueError("private, local and reserved destinations are not allowed")
 
 
-def _subtitle_choice(info: dict[str, Any], language: str) -> tuple[str, str, str] | None:
+def _subtitle_choice(info: dict[str, Any], language: str, priorities: tuple[str, ...] = ()) -> tuple[str, str, str] | None:
+    if language.lower() == "auto" and priorities:
+        for code in priorities:
+            track = _match_subtitle(info, code)
+            if track:
+                return track
+        return None
+    return _match_subtitle(info, language)
+
+
+def _match_subtitle(info: dict[str, Any], language: str) -> tuple[str, str, str] | None:
     requested = language.lower().replace("_", "-")
     for collection_name in ("subtitles", "automatic_captions"):
         collection = info.get(collection_name) or {}
@@ -131,7 +141,7 @@ class JobManager:
             if duration and duration > self.settings.max_duration_seconds:
                 raise ValueError(f"media exceeds the {self.settings.max_duration_seconds}s duration limit")
             self._check_limits(job_id, deadline)
-            subtitle = None if job["force_whisper"] else _subtitle_choice(info, job["language_requested"])
+            subtitle = None if job["force_whisper"] else _subtitle_choice(info, job["language_requested"], self.settings.subtitle_languages)
             if job["use_subtitles_first"] and subtitle:
                 subtitle_kind, language, subtitle_url = subtitle
                 raw = self._read_subtitle(ydl, subtitle_url)
@@ -157,9 +167,17 @@ class JobManager:
             if temporary:
                 shutil.rmtree(temporary.parent, ignore_errors=True)
 
+    def _browser_options(self) -> dict[str, Any]:
+        browser = self.settings.cookie_browser
+        if browser == "none":
+            return {}
+        extractor = "firefox" if browser == "librewolf" else browser
+        return {"cookiesfrombrowser": (extractor, self.settings.cookie_profile)}
+
     def _extract_info(self, url: str, download: bool) -> tuple[dict[str, Any], Any]:
         from yt_dlp import YoutubeDL
         options = {
+            **self._browser_options(),
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
@@ -194,6 +212,7 @@ class JobManager:
         try:
             template = str(temporary_dir / "audio.%(ext)s")
             options = {
+                **self._browser_options(),
                 "quiet": True,
                 "no_warnings": True,
                 "noplaylist": True,

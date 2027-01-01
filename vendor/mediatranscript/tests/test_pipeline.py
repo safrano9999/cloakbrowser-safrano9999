@@ -18,6 +18,20 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(_subtitle_choice(info, "de"), ("automatic", "de-DE", "https://cdn.example/de.vtt"))
         self.assertIsNone(_subtitle_choice(info, "fr"))
 
+    def test_priority_and_override(self):
+        track = [{"ext": "vtt", "url": "https://example.com/track"}]
+        info = {"subtitles": {"ab": track, "en": track}, "automatic_captions": {"de-DE": track}}
+        self.assertEqual(_subtitle_choice(info, "auto", ("de", "en"))[:2], ("automatic", "de-DE"))
+        self.assertEqual(_subtitle_choice(info, "en", ("de",))[:2], ("manual", "en"))
+        self.assertIsNone(_subtitle_choice(info, "auto", ("fr",)))
+        self.assertEqual(_subtitle_choice(info, "auto", ())[1], "ab")
+
+    def test_browser_cookie_readers(self):
+        for browser, reader in (("librewolf", "firefox"), ("chromium", "chromium"), ("none", None)):
+            settings = SimpleNamespace(cookie_browser=browser, cookie_profile="/run/media-profile")
+            expected = {"cookiesfrombrowser": (reader, settings.cookie_profile)} if reader else {}
+            self.assertEqual(JobManager(None, settings)._browser_options(), expected)
+
     def test_shared_carrier_and_tailnet_ranges_are_rejected(self):
         with patch("mediatranscript.pipeline.socket.getaddrinfo", return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("100.64.0.1", 443))]):
             with self.assertRaises(ValueError):

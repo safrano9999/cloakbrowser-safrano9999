@@ -28,6 +28,12 @@ AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3
 CLOAK_MEDIATRANSCRIPT_ENABLED=true
 MEDIATRANSCRIPT_MODEL=small
 MEDIATRANSCRIPT_LANGUAGE=auto
+# Ordered subtitle language codes for automatic selection.
+MEDIATRANSCRIPT_SUBTITLE_LANGUAGES=de,en
+#choices: none librewolf chromium
+MEDIATRANSCRIPT_COOKIE_BROWSER=none
+# Absolute profile path inside the service, for example /run/media-profile.
+MEDIATRANSCRIPT_COOKIE_PROFILE=
 MEDIATRANSCRIPT_CPU_THREADS=2
 MEDIATRANSCRIPT_WORKERS=1
 MEDIATRANSCRIPT_USE_SUBTITLES_FIRST=true

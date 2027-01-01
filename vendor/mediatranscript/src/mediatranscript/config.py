@@ -59,6 +59,9 @@ class Settings:
     model_dir: Path
     db_backend: str
     db_path: Path
+    subtitle_languages: tuple[str, ...]
+    cookie_browser: str
+    cookie_profile: str
     log_level: str
 
     @classmethod
@@ -74,6 +77,13 @@ class Settings:
             bearer=_value("BEARER", ""),
             model=_value("MODEL", "small"),
             language=_value("LANGUAGE", "auto"),
+            subtitle_languages=tuple(
+                code.strip().lower().replace("_", "-")
+                for code in _value("SUBTITLE_LANGUAGES", "de,en").split(",")
+                if code.strip()
+            ),
+            cookie_browser=_value("COOKIE_BROWSER", "none").strip().lower(),
+            cookie_profile=_value("COOKIE_PROFILE").strip(),
             cpu_threads=max(1, _int("CPU_THREADS", 2)),
             compute_type=_value("COMPUTE_TYPE", "int8"),
             workers=max(1, _int("WORKERS", 1)),
@@ -88,6 +98,10 @@ class Settings:
             db_path=db_path,
             log_level=_value("LOG_LEVEL", "INFO").upper(),
         )
+        if settings.cookie_browser not in {"none", "librewolf", "chromium"}:
+            raise ValueError("MEDIATRANSCRIPT_COOKIE_BROWSER must be none, librewolf, or chromium")
+        if settings.cookie_browser != "none" and not Path(settings.cookie_profile).is_absolute():
+            raise ValueError("MEDIATRANSCRIPT_COOKIE_PROFILE must be an absolute browser profile path")
         if settings.port < 1 or settings.port > 65535:
             raise ValueError("MEDIATRANSCRIPT_PORT must be between 1 and 65535")
         if settings.workers > 2:

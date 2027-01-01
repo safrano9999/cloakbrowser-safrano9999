@@ -133,7 +133,7 @@ needed: access follows the existing bridge endpoint's deployment boundary.
 an enabled but unhealthy media backend makes readiness return HTTP 503.
 
 The upstream package is vendored unchanged at commit
-[`3f1222e`](https://github.com/safrano9999/mediatranscript/commit/3f1222eceb1edf6a29490ca6406c9b24ecff5b26).
+[`969e37e`](https://github.com/safrano9999/mediatranscript/commit/969e37e58f3b8348f2bae41bf225b93b0d541d61).
 `vendor/mediatranscript/UPSTREAM.json` records file hashes, checked in CI. Its
 Python 3.12 environment and pinned FastMCP 4.1.3 remain separate from the browser
 bridge. `media-constraints.txt` pins PyAV 18.0.0 because faster-whisper 1.2.1
@@ -233,3 +233,9 @@ Run the full source checks, image builds, browser/desktop checks and restart che
 
 
 Media acceptance additionally runs the vendored upstream tests, checks native CPU inference support on both architectures, exercises all eight tools through the merged HTTP endpoint, and verifies client disconnects, internal endpoint/worker recovery, cancellation and container restart persistence. Extraction uses a deterministic runner-only media fixture; the Whisper fallback performs real CPU inference with a downloaded tiny model and generated speech. This does not test every external media provider supported by yt-dlp. The fixture is mounted only into disposable Actions containers and is not included in the image.
+
+## Subtitle languages and browser cookies
+
+Set `MEDIATRANSCRIPT_SUBTITLE_LANGUAGES=de,en` to try German before English when the requested language is `auto`. Within each language, manual subtitles take precedence over automatic captions. If no preferred track matches, the worker uses Whisper with automatic speech language detection. An empty list restores provider track order. Pass an explicit language such as `language="fr"` to the MCP tool to override the list for one job.
+
+For authenticated downloads, set `MEDIATRANSCRIPT_COOKIE_BROWSER` to `librewolf` or `chromium` and `MEDIATRANSCRIPT_COOKIE_PROFILE` to an absolute profile directory readable by the worker. The default is `none`. For a container, bind-mount a dedicated signed-in profile read-only, for example `/absolute/host/profile:/run/media-profile:ro`, and use `/run/media-profile` as the profile path. LibreWolf uses yt-dlp's Firefox cookie reader. Chromium cookies encrypted with a desktop keyring also require the corresponding keyring to be available to yt-dlp. These settings apply to metadata, subtitle and audio requests.

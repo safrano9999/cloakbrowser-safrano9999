@@ -38,7 +38,7 @@ def create_server(manager: JobManager) -> FastMCP:
 
     @mcp.tool(annotations=write)
     def start_transcription(url: str, model: str | None = None, language: str | None = None, use_subtitles_first: bool | None = None, force_whisper: bool = False) -> dict[str, Any]:
-        """Queue a URL and return immediately with a job_id."""
+        """Queue a URL and return its job_id. An explicit language overrides the subtitle language priority list."""
         try:
             return manager.start(url, model, language, use_subtitles_first, force_whisper)
         except ValueError as exc:
