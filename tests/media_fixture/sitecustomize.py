@@ -36,7 +36,8 @@ def subtitle(self, ydl, url):
     return b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nPersistent media transcript.\n\n00:00:02.000 --> 00:00:04.000\nSecond segment.\n"
 
 
-def download(self, job_id, url, deadline):
+def download(self, job_id, url, deadline, codec="wav"):
+    assert codec == "wav", "This fixture provides local Whisper audio"
     temporary = Path(tempfile.mkdtemp(dir=self.settings.data_dir)) / "speech.wav"
     shutil.copyfile("/ci/speech.wav", temporary)
     return temporary

@@ -8,3 +8,5 @@ build/
 
 
 /browser-cookies/
+
+/.env

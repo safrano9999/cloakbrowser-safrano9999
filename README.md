@@ -64,7 +64,9 @@ This project is MIT-licensed. CloakBrowser wrapper code and compiled binaries re
 
 ## Configuration
 
-`env.example`, `config.conf_example`, and `container.example` follow the existing CITADEL/config.sh conventions. Important values are:
+Copy `env_example` to the private `.env` in the project directory. The `env.example` compatibility link supports config.sh.
+
+`env_example`, `config.conf_example`, and `container.example` follow the existing CITADEL/config.sh conventions. Important values are:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

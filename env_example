@@ -1,0 +1,55 @@
+# Copy to the runtime environment used by the Quadlet or Compose deployment.
+CLOAKBROWSER_LICENSE_KEY=
+CLOAK_DEFAULT_ENGINE=latest
+CLOAK_AUTO_FALLBACK=true
+# Same stateful MCP server over a private Unix socket; blank disables it.
+CLOAK_HTTP_SOCKET=/run/cloakbrowser/mcp.sock
+CLOAK_HTTP_HOST=0.0.0.0
+CLOAK_HTTP_PORT=8000
+CLOAK_HTTP_PATH=/mcp
+CLOAK_SESSION_IDLE_SECONDS=900
+CLOAK_RELEASE_ON_MCP_DELETE=false
+CLOAK_ALLOW_UNSAFE_CODE=false
+CLOAK_CATALOG_TTL_SECONDS=300
+# Optional noVNC overview: separate view per session and engine; off by default.
+CLOAK_NOVNC_ENABLED=false
+CLOAK_NOVNC_HOST=0.0.0.0
+CLOAK_NOVNC_PORT=8080
+CLOAK_NOVNC_RESOLUTION=1440x900
+AGI_MEMORY_SOCKET=/data/claude-memory/memory.sock
+AGI_MEMORY_DB=/data/claude-memory/memory.sqlite3
+
+# MediaTranscript tools share /mcp; no additional port or bearer is needed.
+CLOAK_MEDIATRANSCRIPT_ENABLED=true
+MEDIATRANSCRIPT_MODEL=small
+MEDIATRANSCRIPT_LANGUAGE=auto
+# Ordered subtitle language codes for automatic selection.
+MEDIATRANSCRIPT_SUBTITLE_LANGUAGES=de,en
+#choices: none librewolf chromium
+MEDIATRANSCRIPT_COOKIE_BROWSER=none
+# Absolute profile path inside the service, for example /run/media-profile.
+MEDIATRANSCRIPT_COOKIE_PROFILE=
+MEDIATRANSCRIPT_CPU_THREADS=2
+MEDIATRANSCRIPT_WORKERS=1
+MEDIATRANSCRIPT_USE_SUBTITLES_FIRST=true
+MEDIATRANSCRIPT_MAX_DURATION_SECONDS=14400
+MEDIATRANSCRIPT_MAX_DOWNLOAD_BYTES=1073741824
+MEDIATRANSCRIPT_JOB_TIMEOUT_SECONDS=43200
+# 0 keeps completed jobs indefinitely; otherwise prune on worker start.
+MEDIATRANSCRIPT_RETENTION_DAYS=30
+MEDIATRANSCRIPT_DATA_DIR=/data/mediatranscript/data
+MEDIATRANSCRIPT_MODEL_DIR=/data/mediatranscript/models
+MEDIATRANSCRIPT_DB_PATH=/data/mediatranscript/sqlite/jobs.sqlite3
+
+# Existing authenticated profile, if a client does not pass userDataDir metadata.
+# Leave blank when several clients use separate generated profiles.
+CLOAK_DEFAULT_PROFILE=
+
+
+# Optional Azure Speech backend, selected per MCP job with backend=azure.
+MAI_TRANSCRIBE_REGION=northeurope
+MAI_TRANSCRIBE_MODEL=MAI-Transcribe-2
+MAI_TRANSCRIBE_API_VERSION=2025-10-15
+MAI_TRANSCRIBE_MAX_FILE_SIZE=26214400
+#secret
+MAI_TRANSCRIBE_API_KEY=
