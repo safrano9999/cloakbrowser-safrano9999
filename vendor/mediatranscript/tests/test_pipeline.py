@@ -30,6 +30,7 @@ class PipelineTests(unittest.TestCase):
         for browser, reader in (("librewolf", "firefox"), ("chromium", "chromium"), ("none", None)):
             settings = SimpleNamespace(cookie_browser=browser, cookie_profile="/run/media-profile")
             expected = {"cookiesfrombrowser": (reader, settings.cookie_profile)} if reader else {}
+            expected.update(js_runtimes={"node": {}}, remote_components={"ejs:github"})
             self.assertEqual(JobManager(None, settings)._browser_options(), expected)
 
     def test_shared_carrier_and_tailnet_ranges_are_rejected(self):

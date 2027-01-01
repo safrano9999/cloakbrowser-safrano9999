@@ -135,7 +135,7 @@ needed: access follows the existing bridge endpoint's deployment boundary.
 an enabled but unhealthy media backend makes readiness return HTTP 503.
 
 The upstream package is vendored unchanged at commit
-[`cb2b4ce`](https://github.com/safrano9999/mediatranscript/commit/cb2b4ce581451be8097bf35ec1d037fc6372bc01).
+[`11426a4`](https://github.com/safrano9999/mediatranscript/commit/11426a4a98f26144970a5d6ac35fc17b7aead889).
 `vendor/mediatranscript/UPSTREAM.json` records file hashes, checked in CI. Its
 Python 3.12 environment and pinned FastMCP 4.1.3 remain separate from the browser
 bridge. `media-constraints.txt` pins PyAV 18.0.0 because faster-whisper 1.2.1

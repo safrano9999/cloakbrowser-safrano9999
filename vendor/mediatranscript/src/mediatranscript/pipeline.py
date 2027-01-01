@@ -185,11 +185,12 @@ class JobManager:
                 shutil.rmtree(temporary.parent, ignore_errors=True)
 
     def _browser_options(self) -> dict[str, Any]:
+        options = {"js_runtimes": {"node": {}}, "remote_components": {"ejs:github"}}
         browser = self.settings.cookie_browser
-        if browser == "none":
-            return {}
-        extractor = "firefox" if browser == "librewolf" else browser
-        return {"cookiesfrombrowser": (extractor, self.settings.cookie_profile)}
+        if browser != "none":
+            extractor = "firefox" if browser == "librewolf" else browser
+            options["cookiesfrombrowser"] = (extractor, self.settings.cookie_profile)
+        return options
 
     def _extract_info(self, url: str, download: bool) -> tuple[dict[str, Any], Any]:
         from yt_dlp import YoutubeDL
