@@ -13,6 +13,8 @@ CLOAK_ALLOW_UNSAFE_CODE=false
 CLOAK_CATALOG_TTL_SECONDS=300
 # Optional noVNC overview: separate view per session and engine; off by default.
 CLOAK_NOVNC_ENABLED=false
+# Show the read-only /data browser in Live Sessions. Set to 0 to disable the route.
+CLOAK_NOVNC_FILES_ENABLED=1
 CLOAK_NOVNC_HOST=0.0.0.0
 CLOAK_NOVNC_PORT=8080
 CLOAK_NOVNC_RESOLUTION=1440x900

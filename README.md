@@ -83,6 +83,7 @@ Copy `env_example` to the private `.env` in the project directory. The `env.exam
 | `CLOAK_RELEASE_ON_MCP_DELETE` | `false` | Close browser runtimes when the MCP transport sends `DELETE` |
 | `CLOAK_ALLOW_UNSAFE_CODE` | `false` | Explicitly enable unsafe code tools; calls are audited |
 | `CLOAK_NOVNC_ENABLED` | `false` | Optional live-view overview and one display per session/engine |
+| `CLOAK_NOVNC_FILES_ENABLED` | `1` | Read-only Files menu for the entire /data volume, including hidden files. Set to 0 to disable the menu and route. |
 | `CLOAK_NOVNC_HOST` | `0.0.0.0` | Bind inside the container network |
 | `CLOAK_NOVNC_PORT` | `8080` | Single HTTP/WebSocket port for all live views |
 | `CLOAK_NOVNC_RESOLUTION` | `1440x900` | Virtual display size, up to 4096×2160 |

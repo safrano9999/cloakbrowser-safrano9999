@@ -19,12 +19,13 @@ from urllib.parse import urlsplit
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 from .security import redact_text
 from .branding import logo
+from .data_browser import browse_data
 
 if TYPE_CHECKING:
     from .bridge import BridgeState
@@ -37,6 +38,8 @@ class LiveViewConfig:
     port: int = 8080
     resolution: str = "1440x900"
     assets: Path = Path("/usr/share/novnc")
+
+    files_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "LiveViewConfig":
@@ -54,7 +57,10 @@ class LiveViewConfig:
         width, height = map(int, resolution.split("x"))
         if width > 4096 or height > 2160:
             raise ValueError("Live-view resolution must not exceed 4096x2160")
-        return cls(True, os.getenv("CLOAK_NOVNC_HOST", "0.0.0.0"), port, resolution)
+        files = os.getenv("CLOAK_NOVNC_FILES_ENABLED", "1").strip()
+        if files not in {"0", "1"}:
+            raise ValueError("CLOAK_NOVNC_FILES_ENABLED must be 0 or 1")
+        return cls(True, os.getenv("CLOAK_NOVNC_HOST", "0.0.0.0"), port, resolution, files_enabled=files == "1")
 
 
 async def stop_process(process: asyncio.subprocess.Process) -> None:
@@ -314,8 +320,12 @@ class LiveViewManager:
     def app(self) -> Starlette:
         ui = Path(__file__).with_name("live_view.html")
 
+        file_link = '<a href="/data/">Files</a>' if self.config.files_enabled else ""
+        html = ui.read_text().replace("<!-- files-menu -->", file_link)
+        file_routes = [Route("/data/{path:path}", browse_data)] if self.config.files_enabled else []
+
         async def page(request: Request):
-            return FileResponse(ui, headers={"Cache-Control": "no-store", "Referrer-Policy": "same-origin"})
+            return HTMLResponse(html, headers={"Cache-Control": "no-store", "Referrer-Policy": "same-origin"})
 
         async def sessions(request: Request):
             active = []
@@ -436,7 +446,7 @@ class LiveViewManager:
                 with contextlib.suppress(RuntimeError, OSError, WebSocketDisconnect):
                     await ws.close()
 
-        return Starlette(routes=[Route("/", page), Route("/view/{view_id}", page),
+        return Starlette(routes=[*file_routes, Route("/", page), Route("/view/{view_id}", page),
             Route("/logo.png", logo), Route("/icon.png", logo), Route("/favicon.ico", logo),
             Route("/api/sessions", sessions), Route("/api/sessions/{view_id}/close", close_session, methods=["POST"]),
             Route("/api/sessions/{view_id}/pin", pin_session, methods=["POST"]),
