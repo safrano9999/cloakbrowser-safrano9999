@@ -60,6 +60,9 @@ class JobStore:
             if "backend" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
                 db.execute("ALTER TABLE jobs ADD COLUMN backend TEXT NOT NULL DEFAULT 'auto'")
 
+            if "fallback_backend" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN fallback_backend TEXT NOT NULL DEFAULT ''")
+
     def recover_interrupted(self) -> None:
         with self._lock, self._connect() as db:
             stamp = now()
@@ -95,21 +98,21 @@ class JobStore:
             claimed = db.execute("SELECT * FROM jobs WHERE id=?", (row[0],)).fetchone()
         return self._row(claimed) if claimed else None
 
-    def create(self, url: str, model: str, language: str, subtitles: bool, force_whisper: bool, backend: str = "auto") -> str:
+    def create(self, url: str, model: str, language: str, subtitles: bool, force_whisper: bool, backend: str = "auto", fallback_backend: str = "") -> str:
         job_id = uuid.uuid4().hex
         stamp = now()
         with self._lock, self._connect() as db:
             db.execute(
-                "INSERT INTO jobs (id,url,state,progress,model,language_requested,use_subtitles_first,force_whisper,created_at,updated_at,backend) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (job_id, url, "queued", 0, model, language, int(subtitles), int(force_whisper), stamp, stamp, backend),
+                "INSERT INTO jobs (id,url,state,progress,model,language_requested,use_subtitles_first,force_whisper,created_at,updated_at,backend,fallback_backend) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (job_id, url, "queued", 0, model, language, int(subtitles), int(force_whisper), stamp, stamp, backend, fallback_backend),
             )
         return job_id
 
     def update(self, job_id: str, **changes: Any) -> None:
         allowed = {
             "state", "progress", "source", "language_detected", "title", "duration_seconds",
-            "metadata_json", "transcript_path", "error", "cancel_requested", "started_at", "finished_at",
+            "backend", "fallback_backend", "model", "metadata_json", "transcript_path", "error", "cancel_requested", "started_at", "finished_at",
         }
         changes = {key: value for key, value in changes.items() if key in allowed}
         if not changes:

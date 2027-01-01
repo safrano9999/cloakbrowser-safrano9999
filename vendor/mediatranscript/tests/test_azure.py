@@ -37,6 +37,36 @@ class AzureTests(unittest.TestCase):
                     transcribe(audio, settings, "MAI-Transcribe-2", "de", 60)
                 self.assertEqual(client.request.call_count, 1)
 
+    def test_automatic_order_reuses_audio_and_explicit_azure_stays_selected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = JobStore(root / "jobs.db", root)
+            store.migrate()
+            settings = SimpleNamespace(auto_backend="azure,whisper", azure_key="test-key", azure_model="standard",
+                                       model="small", language="de", use_subtitles_first=True, job_timeout_seconds=60,
+                                       max_duration_seconds=100, subtitle_languages=("de",), data_dir=root)
+            manager = JobManager(store, settings)
+            for backend in ("auto", "azure"):
+                media = root / backend / "audio.mp3"
+                media.parent.mkdir()
+                with (
+                    patch("mediatranscript.pipeline.validate_url"),
+                    patch.object(manager, "_extract_info", return_value=({}, None)),
+                    patch.object(manager, "_download_audio", return_value=media) as download,
+                    patch("mediatranscript.azure.transcribe", side_effect=RuntimeError("Azure unavailable")),
+                    patch.object(manager, "_transcribe", return_value=([], "de")) as whisper,
+                ):
+                    key = manager.start("https://example.com/video", None, None, None, False, backend)["job_id"]
+                    manager._run(store.claim_next())
+                    job = store.get(key)
+                    download.assert_called_once()
+                    if backend == "auto":
+                        self.assertEqual((job["state"], job["source"], job["model"]), ("done", "whisper", "small"))
+                        self.assertEqual(whisper.call_args.args[:2], (media, "small"))
+                    else:
+                        self.assertEqual(job["state"], "failed")
+                        whisper.assert_not_called()
+
     def test_queue_selection_and_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

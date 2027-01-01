@@ -42,8 +42,8 @@ MEDIATRANSCRIPT_DB_PATH=/data/mediatranscript/sqlite/jobs.sqlite3
 CLOAK_DEFAULT_PROFILE=
 
 # German transcription preset | Azure Speech Standard
-# Default MCP requests try subtitles first, then Azure. Set backend=azure to skip subtitles.
-MEDIATRANSCRIPT_AUTO_BACKEND=azure
+# Order: original subtitles, Azure Speech, then local Whisper. MCP backend=azure selects Azure only.
+MEDIATRANSCRIPT_AUTO_BACKEND=azure,whisper
 MEDIATRANSCRIPT_USE_SUBTITLES_FIRST=true
 # German by default. Azure standard maps de to de-DE. MCP language overrides this setting.
 MEDIATRANSCRIPT_LANGUAGE=de

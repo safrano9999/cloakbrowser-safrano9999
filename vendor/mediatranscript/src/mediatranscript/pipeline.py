@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import azure
 from .config import Settings
@@ -77,6 +77,8 @@ def _match_subtitle(info: dict[str, Any], language: str) -> tuple[str, str, str]
             tracks = collection.get(key) or []
             for track in tracks:
                 if track.get("ext", "").lower() in {"vtt", "srt"} and track.get("url"):
+                    if collection_name == "automatic_captions" and "tlang" in parse_qs(urlparse(track["url"]).query):
+                        continue
                     source = "manual" if collection_name == "subtitles" else "automatic"
                     return source, key, track["url"]
     return None
@@ -96,9 +98,10 @@ class JobManager:
             raise ValueError("force_whisper conflicts with the Azure backend")
         if backend == "azure" and not self.settings.azure_key:
             raise ValueError("Azure Speech requires MAI_TRANSCRIBE_API_KEY")
-        selected_backend = self.settings.auto_backend if backend == "auto" else backend
+        backends = [item.strip() for item in self.settings.auto_backend.split(",")] if backend == "auto" else [backend]
         if force_whisper:
-            selected_backend = "whisper"
+            backends = ["whisper"]
+        selected_backend = backends[0]
         selected_model = model or (self.settings.azure_model if selected_backend == "azure" else self.settings.model)
         selected_language = language or self.settings.language
         if not _SAFE_NAME.fullmatch(selected_model):
@@ -106,7 +109,7 @@ class JobManager:
         if not _SAFE_NAME.fullmatch(selected_language) and selected_language.lower() != "auto":
             raise ValueError("language contains unsupported characters")
         use_subtitles = self.settings.use_subtitles_first if subtitles is None else bool(subtitles)
-        job_id = self.store.create(url, selected_model, selected_language, use_subtitles and backend == "auto", force_whisper, selected_backend)
+        job_id = self.store.create(url, selected_model, selected_language, use_subtitles and backend == "auto", force_whisper, selected_backend, ",".join(backends[1:]))
         return {"job_id": job_id, "state": "queued", "link": f"/jobs/{job_id}"}
 
     def run_forever(self) -> None:
@@ -154,24 +157,47 @@ class JobManager:
             subtitle = None if job["force_whisper"] else _subtitle_choice(info, job["language_requested"], self.settings.subtitle_languages)
             if job["use_subtitles_first"] and subtitle:
                 subtitle_kind, language, subtitle_url = subtitle
-                raw = self._read_subtitle(ydl, subtitle_url)
+                try:
+                    raw = self._read_subtitle(ydl, subtitle_url)
+                    segments = parse_subtitle(raw.decode("utf-8", errors="replace"))
+                except Exception as exc:
+                    LOGGER.info("Subtitle track unavailable for %s: %s", job_id, type(exc).__name__)
+                    segments = []
                 self._check_limits(job_id, deadline)
-                segments = parse_subtitle(raw.decode("utf-8", errors="replace"))
                 if segments:
                     result = self._save_result(job_id, f"{subtitle_kind}_subtitles", language, segments, info)
                     self.store.update(job_id, **result)
                     return
             self._check_limits(job_id, deadline)
             backend = "azure" if job["backend"] == "azure" else "whisper"
-            if backend == "azure" and not self.settings.azure_key:
-                raise ValueError("Azure Speech requires MAI_TRANSCRIBE_API_KEY")
-            temporary = self._download_audio(job_id, job["url"], deadline, "mp3" if backend == "azure" else "wav")
-            self.store.update(job_id, state="transcribing", progress=0.34)
-            self._check_limits(job_id, deadline)
-            if backend == "azure":
-                segments, language = azure.transcribe(temporary, self.settings, job["model"], job["language_requested"], deadline - time.monotonic())
-            else:
-                segments, language = self._transcribe(temporary, job["model"], job["language_requested"], deadline, job_id)
+            model = job["model"]
+            fallback = job.get("fallback_backend")
+            for candidate in filter(None, (backend, fallback)):
+                backend = candidate
+                try:
+                    self._check_limits(job_id, deadline)
+                    if backend == "azure" and not self.settings.azure_key:
+                        raise ValueError("Azure Speech requires MAI_TRANSCRIBE_API_KEY")
+                    if temporary is None or (backend == "azure" and temporary.suffix != ".mp3"):
+                        if temporary:
+                            shutil.rmtree(temporary.parent, ignore_errors=True)
+                        temporary = self._download_audio(job_id, job["url"], deadline, "mp3" if backend == "azure" else "wav")
+                    self._check_limits(job_id, deadline)
+                    self.store.update(job_id, state="transcribing", progress=0.34)
+                    if backend == "azure":
+                        segments, language = azure.transcribe(temporary, self.settings, model, job["language_requested"], deadline - time.monotonic())
+                    else:
+                        segments, language = self._transcribe(temporary, model, job["language_requested"], deadline, job_id)
+                    break
+                except JobCancelled:
+                    raise
+                except Exception as exc:
+                    if not fallback or backend == fallback:
+                        raise
+                    self._check_limits(job_id, deadline)
+                    LOGGER.info("Trying %s after %s failed for %s: %s", fallback, backend, job_id, type(exc).__name__)
+                    model = self.settings.azure_model if fallback == "azure" else self.settings.model
+                    self.store.update(job_id, state="extracting", backend=fallback, model=model, fallback_backend="")
             self._check_limits(job_id, deadline)
             result = self._save_result(job_id, backend, language, segments, info)
             self.store.update(job_id, **result)
@@ -262,7 +288,7 @@ class JobManager:
         model = WhisperModel(model_name, device="cpu", compute_type=self.settings.compute_type, cpu_threads=self.settings.cpu_threads, num_workers=1, download_root=str(self.settings.model_dir))
         kwargs = {"vad_filter": True, "beam_size": 5}
         if language.lower() != "auto":
-            kwargs["language"] = language
+            kwargs["language"] = language.lower().replace("_", "-").split("-")[0]
         segments, info = model.transcribe(str(audio), **kwargs)
         result = []
         for item in segments:

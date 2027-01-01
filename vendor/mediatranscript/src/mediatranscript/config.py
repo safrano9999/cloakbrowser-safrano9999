@@ -110,8 +110,9 @@ class Settings:
             azure_max_bytes=int(os.getenv("MAI_TRANSCRIBE_MAX_FILE_SIZE", "26214400")),
             log_level=_value("LOG_LEVEL", "INFO").upper(),
         )
-        if settings.auto_backend not in {"azure", "whisper"}:
-            raise ValueError("MEDIATRANSCRIPT_AUTO_BACKEND must be azure or whisper")
+        backends = [item.strip() for item in settings.auto_backend.split(",")]
+        if len(set(backends)) != len(backends) or any(item not in {"azure", "whisper"} for item in backends):
+            raise ValueError("MEDIATRANSCRIPT_AUTO_BACKEND must list distinct azure or whisper backends")
         if settings.cookie_browser not in {"none", "librewolf", "chromium"}:
             raise ValueError("MEDIATRANSCRIPT_COOKIE_BROWSER must be none, librewolf, or chromium")
         if settings.cookie_browser != "none" and not Path(settings.cookie_profile).is_absolute():

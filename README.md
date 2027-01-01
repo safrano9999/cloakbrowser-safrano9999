@@ -135,7 +135,7 @@ needed: access follows the existing bridge endpoint's deployment boundary.
 an enabled but unhealthy media backend makes readiness return HTTP 503.
 
 The upstream package is vendored unchanged at commit
-[`daacfbd`](https://github.com/safrano9999/mediatranscript/commit/daacfbd08e6575f7b43dd2d45c559b239c5f0a68).
+[`1ce2296`](https://github.com/safrano9999/mediatranscript/commit/1ce2296555e2caf5fea3749be076eb1d9dbef95d).
 `vendor/mediatranscript/UPSTREAM.json` records file hashes, checked in CI. Its
 Python 3.12 environment and pinned FastMCP 4.1.3 remain separate from the browser
 bridge. `media-constraints.txt` pins PyAV 18.0.0 because faster-whisper 1.2.1
@@ -244,4 +244,4 @@ For authenticated downloads, set `MEDIATRANSCRIPT_COOKIE_BROWSER` to `librewolf`
 
 ## Choose a transcription backend
 
-Set the optional `backend` argument on `mediatranscript_start_transcription`. The default `auto` tries subtitles and then uses `MEDIATRANSCRIPT_AUTO_BACKEND` (azure by default). Select `whisper` for direct local speech recognition or `azure` to download the audio and send it as MP3 to Azure Speech. Both explicit backends skip subtitles. Set the MCP model to `standard` and pass a locale such as `de-DE` for regional Azure Speech fast transcription. An Azure request requires `MAI_TRANSCRIBE_API_KEY` and the matching resource region. Configure the key in the private service environment. The API key and browser cookies are never included in the MCP tool arguments. The configured file size limit applies to the encoded MP3. Progress and timestamped results are available through the existing job tools.
+Set the optional `backend` argument on `mediatranscript_start_transcription`. The default `auto` tries subtitles and then uses `MEDIATRANSCRIPT_AUTO_BACKEND` (an ordered CSV, default `azure,whisper`). Select `whisper` for direct local speech recognition or `azure` to download the audio and send it as MP3 to Azure Speech. Both explicit backends skip subtitles. Set the MCP model to `standard` and pass a locale such as `de-DE` for regional Azure Speech fast transcription. An Azure request requires `MAI_TRANSCRIBE_API_KEY` and the matching resource region. Configure the key in the private service environment. The API key and browser cookies are never included in the MCP tool arguments. The configured file size limit applies to the encoded MP3. Progress and timestamped results are available through the existing job tools.
