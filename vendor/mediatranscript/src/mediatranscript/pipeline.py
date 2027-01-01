@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from . import azure
 from .config import Settings
 from .db import JobStore, now
 from .subtitles import Segment, parse_subtitle
@@ -87,16 +88,22 @@ class JobManager:
         self.settings = settings
         self._shutdown = threading.Event()
 
-    def start(self, url: str, model: str | None, language: str | None, subtitles: bool | None, force_whisper: bool) -> dict[str, Any]:
+    def start(self, url: str, model: str | None, language: str | None, subtitles: bool | None, force_whisper: bool, backend: str = "auto") -> dict[str, Any]:
         validate_url(url)
-        selected_model = model or self.settings.model
+        if backend not in {"auto", "whisper", "azure"}:
+            raise ValueError("backend must be auto, whisper, or azure")
+        if backend == "azure" and force_whisper:
+            raise ValueError("force_whisper conflicts with the Azure backend")
+        if backend == "azure" and not self.settings.azure_key:
+            raise ValueError("Azure Speech requires MAI_TRANSCRIBE_API_KEY")
+        selected_model = model or (self.settings.azure_model if backend == "azure" else self.settings.model)
         selected_language = language or self.settings.language
         if not _SAFE_NAME.fullmatch(selected_model):
             raise ValueError("model contains unsupported characters")
         if not _SAFE_NAME.fullmatch(selected_language) and selected_language.lower() != "auto":
             raise ValueError("language contains unsupported characters")
         use_subtitles = self.settings.use_subtitles_first if subtitles is None else bool(subtitles)
-        job_id = self.store.create(url, selected_model, selected_language, use_subtitles, force_whisper)
+        job_id = self.store.create(url, selected_model, selected_language, use_subtitles and backend == "auto", force_whisper, backend)
         return {"job_id": job_id, "state": "queued", "link": f"/jobs/{job_id}"}
 
     def run_forever(self) -> None:
@@ -152,11 +159,16 @@ class JobManager:
                     self.store.update(job_id, **result)
                     return
             self._check_limits(job_id, deadline)
-            temporary = self._download_audio(job_id, job["url"], deadline)
+            backend = "azure" if job["backend"] == "azure" else "whisper"
+            temporary = self._download_audio(job_id, job["url"], deadline, "mp3" if backend == "azure" else "wav")
             self.store.update(job_id, state="transcribing", progress=0.34)
             self._check_limits(job_id, deadline)
-            segments, language = self._transcribe(temporary, job["model"], job["language_requested"], deadline, job_id)
-            result = self._save_result(job_id, "whisper", language, segments, info)
+            if backend == "azure":
+                segments, language = azure.transcribe(temporary, self.settings, job["model"], job["language_requested"], deadline - time.monotonic())
+            else:
+                segments, language = self._transcribe(temporary, job["model"], job["language_requested"], deadline, job_id)
+            self._check_limits(job_id, deadline)
+            result = self._save_result(job_id, backend, language, segments, info)
             self.store.update(job_id, **result)
         except JobCancelled:
             self.store.update(job_id, state="cancelled", progress=0, error="Job cancelled", finished_at=now())
@@ -205,7 +217,7 @@ class JobManager:
             if close:
                 close()
 
-    def _download_audio(self, job_id: str, url: str, deadline: float) -> Path:
+    def _download_audio(self, job_id: str, url: str, deadline: float, codec: str = "wav") -> Path:
         self.store.update(job_id, state="downloading", progress=0.24)
         from yt_dlp import YoutubeDL
         temporary_dir = Path(tempfile.mkdtemp(prefix=f"{job_id}-", dir=self.settings.data_dir))
@@ -221,11 +233,16 @@ class JobManager:
                 "max_filesize": self.settings.max_download_bytes,
                 "socket_timeout": 30,
                 "cachedir": False,
-                "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "wav", "preferredquality": "192"}],
+                "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": codec, "preferredquality": "48" if codec == "mp3" else "192"}],
                 "progress_hooks": [lambda status: self._check_limits(job_id, deadline)],
             }
             with YoutubeDL(options) as ydl:
                 ydl.download([url])
+            if codec == "mp3":
+                encoded = temporary_dir / "audio.mp3"
+                if not encoded.is_file():
+                    raise RuntimeError("Audio conversion to MP3 failed")
+                return encoded
             files = sorted(temporary_dir.glob("audio.wav")) or sorted(temporary_dir.glob("audio.*"))
             if not files:
                 raise RuntimeError("yt-dlp did not produce an audio file")

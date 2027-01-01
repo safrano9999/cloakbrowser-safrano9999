@@ -133,7 +133,7 @@ needed: access follows the existing bridge endpoint's deployment boundary.
 an enabled but unhealthy media backend makes readiness return HTTP 503.
 
 The upstream package is vendored unchanged at commit
-[`969e37e`](https://github.com/safrano9999/mediatranscript/commit/969e37e58f3b8348f2bae41bf225b93b0d541d61).
+[`e901b53`](https://github.com/safrano9999/mediatranscript/commit/e901b5361c41308d77bde8e8890affc6849dd070).
 `vendor/mediatranscript/UPSTREAM.json` records file hashes, checked in CI. Its
 Python 3.12 environment and pinned FastMCP 4.1.3 remain separate from the browser
 bridge. `media-constraints.txt` pins PyAV 18.0.0 because faster-whisper 1.2.1
@@ -239,3 +239,7 @@ Media acceptance additionally runs the vendored upstream tests, checks native CP
 Set `MEDIATRANSCRIPT_SUBTITLE_LANGUAGES=de,en` to try German before English when the requested language is `auto`. Within each language, manual subtitles take precedence over automatic captions. If no preferred track matches, the worker uses Whisper with automatic speech language detection. An empty list restores provider track order. Pass an explicit language such as `language="fr"` to the MCP tool to override the list for one job.
 
 For authenticated downloads, set `MEDIATRANSCRIPT_COOKIE_BROWSER` to `librewolf` or `chromium` and `MEDIATRANSCRIPT_COOKIE_PROFILE` to an absolute profile directory readable by the worker. The default is `none`. For a container, bind-mount a dedicated signed-in profile read-only, for example `/absolute/host/profile:/run/media-profile:ro`, and use `/run/media-profile` as the profile path. LibreWolf uses yt-dlp's Firefox cookie reader. Chromium cookies encrypted with a desktop keyring also require the corresponding keyring to be available to yt-dlp. These settings apply to metadata, subtitle and audio requests.
+
+## Choose a transcription backend
+
+Set the optional `backend` argument on `mediatranscript_start_transcription`. The default `auto` tries subtitles and falls back to local Whisper. Select `whisper` for direct local speech recognition or `azure` to download the audio and send it as MP3 to Azure Speech. Both explicit backends skip subtitles. An Azure request requires `MAI_TRANSCRIBE_API_KEY` and the matching resource region. Configure the key in the private service environment. The API key and browser cookies are never included in the MCP tool arguments. The configured file size limit applies to the encoded MP3. Progress and timestamped results are available through the existing job tools.

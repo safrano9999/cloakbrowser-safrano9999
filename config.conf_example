@@ -53,3 +53,11 @@ ADDITIONAL_LINE=Pull=never
 # Optional host access: set this to PublishPort=127.0.0.1:8080:8080
 ADDITIONAL_LINE_1=
 
+
+# Optional Azure Speech backend, selected per MCP job with backend=azure.
+MAI_TRANSCRIBE_REGION=northeurope
+MAI_TRANSCRIBE_MODEL=MAI-Transcribe-2
+MAI_TRANSCRIBE_API_VERSION=2025-10-15
+MAI_TRANSCRIBE_MAX_FILE_SIZE=26214400
+#secret
+MAI_TRANSCRIBE_API_KEY=

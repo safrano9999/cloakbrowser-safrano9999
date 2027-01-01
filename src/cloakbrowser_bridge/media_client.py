@@ -50,6 +50,7 @@ class MediaClient:
         # must not be inherited by the media processes.
         env = {key: value for key, value in os.environ.items()
                if key in {"PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"}
+               or key in {"MAI_TRANSCRIBE_REGION", "MAI_TRANSCRIBE_MODEL", "MAI_TRANSCRIBE_API_VERSION", "MAI_TRANSCRIBE_MAX_FILE_SIZE", "MAI_TRANSCRIBE_API_KEY"}
                or (key.startswith("MEDIATRANSCRIPT_") and key not in {"MEDIATRANSCRIPT_BEARER", "MEDIATRANSCRIPT_WORKER_SUPERVISED"})}
         env.update({
             "MEDIATRANSCRIPT_WORKER_SUPERVISED": "1", "PYTHONUNBUFFERED": "1",

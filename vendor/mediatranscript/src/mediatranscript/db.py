@@ -56,9 +56,19 @@ class JobStore:
                 """
             )
 
+            db.execute("BEGIN IMMEDIATE")
+            if "backend" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN backend TEXT NOT NULL DEFAULT 'auto'")
+
     def recover_interrupted(self) -> None:
         with self._lock, self._connect() as db:
             stamp = now()
+            # Azure may already have accepted the upload when the worker stopped.
+            db.execute(
+                "UPDATE jobs SET state='failed', error='Azure submission interrupted; remote outcome unknown', "
+                "updated_at=?, finished_at=? WHERE backend='azure' AND state='transcribing' AND cancel_requested=0",
+                (stamp, stamp),
+            )
             db.execute(
                 "UPDATE jobs SET state=CASE WHEN cancel_requested=1 THEN 'cancelled' ELSE 'queued' END, "
                 "progress=CASE WHEN cancel_requested=1 THEN progress ELSE 0 END, "
@@ -85,14 +95,14 @@ class JobStore:
             claimed = db.execute("SELECT * FROM jobs WHERE id=?", (row[0],)).fetchone()
         return self._row(claimed) if claimed else None
 
-    def create(self, url: str, model: str, language: str, subtitles: bool, force_whisper: bool) -> str:
+    def create(self, url: str, model: str, language: str, subtitles: bool, force_whisper: bool, backend: str = "auto") -> str:
         job_id = uuid.uuid4().hex
         stamp = now()
         with self._lock, self._connect() as db:
             db.execute(
-                "INSERT INTO jobs (id,url,state,progress,model,language_requested,use_subtitles_first,force_whisper,created_at,updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (job_id, url, "queued", 0, model, language, int(subtitles), int(force_whisper), stamp, stamp),
+                "INSERT INTO jobs (id,url,state,progress,model,language_requested,use_subtitles_first,force_whisper,created_at,updated_at,backend) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (job_id, url, "queued", 0, model, language, int(subtitles), int(force_whisper), stamp, stamp, backend),
             )
         return job_id
 

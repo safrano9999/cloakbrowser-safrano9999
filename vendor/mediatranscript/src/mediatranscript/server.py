@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -37,10 +37,10 @@ def create_server(manager: JobManager) -> FastMCP:
     delete = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False}
 
     @mcp.tool(annotations=write)
-    def start_transcription(url: str, model: str | None = None, language: str | None = None, use_subtitles_first: bool | None = None, force_whisper: bool = False) -> dict[str, Any]:
-        """Queue a URL and return its job_id. An explicit language overrides the subtitle language priority list."""
+    def start_transcription(url: str, model: str | None = None, language: str | None = None, use_subtitles_first: bool | None = None, force_whisper: bool = False, backend: Literal["auto", "whisper", "azure"] = "auto") -> dict[str, Any]:
+        """Queue a URL and return its job_id. Choose auto for subtitles first, whisper for local STT, or azure to send audio to Azure Speech. An explicit language overrides the subtitle priority list."""
         try:
-            return manager.start(url, model, language, use_subtitles_first, force_whisper)
+            return manager.start(url, model, language, use_subtitles_first, force_whisper, backend)
         except ValueError as exc:
             raise ToolError(str(exc)) from None
 

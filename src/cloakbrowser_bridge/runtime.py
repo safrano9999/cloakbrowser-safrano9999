@@ -108,7 +108,7 @@ class EngineDefinition:
     def environment(self, profile: Path) -> dict[str, str]:
         """Build a child environment without leaking the latest key to legacy."""
 
-        env = {str(key): str(value) for key, value in os.environ.items()}
+        env = {str(key): str(value) for key, value in os.environ.items() if key != "MAI_TRANSCRIBE_API_KEY"}
         env.pop("CLOAKBROWSER_LICENSE_KEY", None)
         env.pop("CLOAKBROWSER_BINARY_PATH", None)
         env.pop("CLOAKBROWSER_VERSION", None)

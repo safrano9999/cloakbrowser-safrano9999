@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -62,6 +62,11 @@ class Settings:
     subtitle_languages: tuple[str, ...]
     cookie_browser: str
     cookie_profile: str
+    azure_key: str = field(repr=False)
+    azure_region: str
+    azure_model: str
+    azure_version: str
+    azure_max_bytes: int
     log_level: str
 
     @classmethod
@@ -96,6 +101,11 @@ class Settings:
             model_dir=model_dir,
             db_backend=db_backend,
             db_path=db_path,
+            azure_key=os.getenv("MAI_TRANSCRIBE_API_KEY", "").strip(),
+            azure_region=os.getenv("MAI_TRANSCRIBE_REGION", "northeurope").strip(),
+            azure_model=os.getenv("MAI_TRANSCRIBE_MODEL", "MAI-Transcribe-2"),
+            azure_version=os.getenv("MAI_TRANSCRIBE_API_VERSION", "2025-10-15"),
+            azure_max_bytes=int(os.getenv("MAI_TRANSCRIBE_MAX_FILE_SIZE", "26214400")),
             log_level=_value("LOG_LEVEL", "INFO").upper(),
         )
         if settings.cookie_browser not in {"none", "librewolf", "chromium"}:
