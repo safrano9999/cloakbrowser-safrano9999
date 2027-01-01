@@ -8,9 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 from mcp.types import CallToolResult, TextContent
 
+from cloakbrowser_bridge.bridge import BridgeToolError
 from cloakbrowser_bridge.media_client import MediaClient, MediaClientError, PREFIX, TOOL_NAMES
 from cloakbrowser_bridge.models import UpstreamToolSpec
-from cloakbrowser_bridge.server import BridgeProvider
+from cloakbrowser_bridge.server import BridgeProvider, create_server
 from test_regressions import seeded_bridge, stub
 
 
@@ -50,13 +51,13 @@ def test_media_requests_are_routed_once_redacted_and_do_not_create_browser_sessi
         specs = [UpstreamToolSpec(name=PREFIX + name, description="Media tool", input_schema={"type": "object", "properties": {}}) for name in TOOL_NAMES]
         bridge.media.tools = AsyncMock(return_value=specs)
         bridge.media.call = AsyncMock(return_value=CallToolResult(content=[TextContent(type="text", text="Authorization: Bearer private-value")], structured_content={"token": "private-value"}))
-        provider = BridgeProvider(bridge)
-        listed = await provider.list_tools()
+        server = create_server(bridge)
+        listed = await server.list_tools()
         assert len({tool.name for tool in listed}) == len(listed)
         for tool in listed:
             if tool.name.startswith(PREFIX):
                 assert "engine" not in tool.parameters["properties"]
-        tool = await provider.get_tool(PREFIX + "list_jobs")
+        tool = await server.get_tool(PREFIX + "list_jobs")
         result = (await tool.run({"limit": 1})).to_mcp_result()
         # FastMCP returns a (content, structured_content) tuple without _meta.
         wire = json.dumps(result, default=lambda value: value.model_dump(mode="json", by_alias=True))
@@ -64,6 +65,35 @@ def test_media_requests_are_routed_once_redacted_and_do_not_create_browser_sessi
         bridge.media.call.assert_awaited_once_with(PREFIX + "list_jobs", {"limit": 1})
         assert not bridge.sessions
         await bridge.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("unavailable", ["browser", "media"])
+def test_discovery_preserves_tools_from_healthy_provider(unavailable):
+    async def run():
+        bridge = seeded_bridge()
+        media_name = PREFIX + "start_transcription"
+        bridge.media.tools = AsyncMock(return_value=[UpstreamToolSpec(
+            name=media_name, description="Start transcription", input_schema={"type": "object"},
+        )])
+        if unavailable == "browser":
+            failed = bridge.dynamic_tools = AsyncMock(side_effect=BridgeToolError("Engine catalog unavailable"))
+            available_name, missing_name = media_name, "browser_navigate"
+        else:
+            failed = bridge.media.tools
+            failed.side_effect = MediaClientError("Media catalog unavailable")
+            available_name, missing_name = "browser_navigate", media_name
+        server = create_server(bridge)
+        try:
+            names = {tool.name for tool in await server.list_tools()}
+            assert {available_name, "cloakbrowser_sessions", "cloakbrowser_memory_health"} <= names
+            assert missing_name not in names
+            failed.reset_mock()
+            assert await server.get_tool(available_name) is not None
+            assert await server.get_tool("cloakbrowser_sessions") is not None
+            failed.assert_not_awaited()
+        finally:
+            await bridge.close()
     asyncio.run(run())
 
 

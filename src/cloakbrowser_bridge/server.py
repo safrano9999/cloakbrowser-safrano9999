@@ -20,6 +20,14 @@ from .branding import mcp_logo, server_icon
 from .http_socket import http_listeners
 
 
+BRIDGE_TOOL_NAMES = {
+    "cloakbrowser_engines", "cloakbrowser_guide", "cloakbrowser_release",
+    "cloakbrowser_select_session", "cloakbrowser_sessions", "cloakbrowser_attach",
+    "cloakbrowser_pin", "cloakbrowser_wait_for_user", "cloakbrowser_memory_health",
+    "AGI_add_note", "AGI_read_notes", "AGI_search_notes", "AGI_delete_note",
+}
+
+
 class BridgeServer(FastMCP):
     def http_app(self, *args: Any, middleware: Any = None, **kwargs: Any) -> Any:
         return super().http_app(*args, middleware=[
@@ -62,32 +70,36 @@ class BridgeProvider(Provider):
 
     async def _list_tools(self) -> Sequence[Tool]:
         specs = await self.bridge.dynamic_tools()
-        reserved = {
-            "cloakbrowser_engines",
-            "cloakbrowser_guide",
-            "cloakbrowser_release",
-            "cloakbrowser_select_session",
-            "cloakbrowser_sessions", "cloakbrowser_attach", "cloakbrowser_pin",
-            "cloakbrowser_wait_for_user", "cloakbrowser_memory_health",
-            "AGI_add_note",
-            "AGI_read_notes",
-            "AGI_search_notes",
-            "AGI_delete_note",
-        }
-        reserved.update(MEDIA_PREFIX + name for name in MEDIA_TOOLS)
+        reserved = BRIDGE_TOOL_NAMES.union(MEDIA_PREFIX + name for name in MEDIA_TOOLS)
         conflict = sorted(reserved.intersection(spec.name for spec in specs))
         if conflict:
             raise RuntimeError(
                 "Upstream tool names collide with bridge tools: " + ", ".join(conflict)
             )
-        return [BridgeTool(self.bridge, spec) for spec in [*specs, *await self.bridge.media.tools()]]
+        return [BridgeTool(self.bridge, spec) for spec in specs]
 
     async def _get_tool(self, name: str, version: Any = None) -> Tool | None:
-        if name.startswith(MEDIA_PREFIX):
-            specs = await self.bridge.media.tools()
-            spec = next((item for item in specs if item.name == name), None)
-            return BridgeTool(self.bridge, spec) if spec else None
+        if name in BRIDGE_TOOL_NAMES or name.startswith(MEDIA_PREFIX):
+            return None
         specs = await self.bridge.dynamic_tools()
+        spec = next((item for item in specs if item.name == name), None)
+        return BridgeTool(self.bridge, spec) if spec else None
+
+
+class MediaProvider(Provider):
+    """Expose transcription independently of browser engine discovery."""
+
+    def __init__(self, bridge: BridgeState):
+        super().__init__()
+        self.bridge = bridge
+
+    async def _list_tools(self) -> Sequence[Tool]:
+        return [BridgeTool(self.bridge, spec) for spec in await self.bridge.media.tools()]
+
+    async def _get_tool(self, name: str, version: Any = None) -> Tool | None:
+        if not name.startswith(MEDIA_PREFIX):
+            return None
+        specs = await self.bridge.media.tools()
         spec = next((item for item in specs if item.name == name), None)
         return BridgeTool(self.bridge, spec) if spec else None
 
@@ -135,7 +147,7 @@ def create_server(bridge: BridgeState | None = None) -> FastMCP:
     server = BridgeServer(
         "cloakbrowser-safrano9999",
         instructions=_server_instructions(),
-        providers=[BridgeProvider(bridge)],
+        providers=[BridgeProvider(bridge), MediaProvider(bridge)],
         lifespan=lifespan,
         icons=[server_icon()],
     )
